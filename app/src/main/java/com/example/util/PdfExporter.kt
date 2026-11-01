@@ -21,8 +21,9 @@ import java.util.Locale
 
 /**
  * Enterprise PDF Generator for H2S STUDY Mock Examination Results.
- * Generates an official, beautifully styled A4 report card with full
- * question-by-question breakdown, negative marking audit, and verification ID.
+ * Generates an official, executive-styled A4 report card with the official
+ * H2S STUDY logo emblem, candidate name, exam title, full score breakdown,
+ * and negative marking analysis.
  */
 object PdfExporter {
 
@@ -30,75 +31,139 @@ object PdfExporter {
   private const val PAGE_HEIGHT = 842 // Standard A4 height in PostScript points
 
   fun exportResultPdf(context: Context, attempt: ExamAttemptResult): File {
-    val pdfDocument = PdfDocument()
-
-    val paint = Paint().apply { isAntiAlias = true }
-    val titlePaint = Paint().apply {
-      isAntiAlias = true
-      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-
-    val questionsPerPage = 12
-    val totalQuestions = attempt.questionAttempts.size
-    val totalPages = if (totalQuestions <= 8) 1 else 1 + ((totalQuestions - 8 + questionsPerPage - 1) / questionsPerPage)
-
-    // Formatters
-    val dateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ROOT)
-    val dateString = dateFormat.format(Date(attempt.timestamp))
-
-    // PAGE 1: Header, Summary, Scorecard Grid, and First Batch of Questions
-    run {
-      val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create()
-      val page = pdfDocument.startPage(pageInfo)
-      val canvas = page.canvas
-
-      drawHeader(canvas, titlePaint, paint, attempt, dateString)
-      drawCandidateDetails(canvas, titlePaint, paint, attempt)
-      drawScoreBreakdownCards(canvas, titlePaint, paint, attempt)
-
-      val startY = 290f
-      val firstPageQuestions = attempt.questionAttempts.take(8)
-      drawQuestionsTable(canvas, titlePaint, paint, firstPageQuestions, startY, startIndex = 1)
-      drawFooter(canvas, paint, 1, totalPages, attempt.verificationId)
-
-      pdfDocument.finishPage(page)
-    }
-
-    // SUBSEQUENT PAGES: Continuation of Questions
-    if (totalQuestions > 8) {
-      val remainingQuestions = attempt.questionAttempts.drop(8)
-      val chunks = remainingQuestions.chunked(questionsPerPage)
-
-      chunks.forEachIndexed { pageIdx, chunk ->
-        val currentPageNumber = pageIdx + 2
-        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, currentPageNumber).create()
-        val page = pdfDocument.startPage(pageInfo)
-        val canvas = page.canvas
-
-        // Compact Header for continuation pages
-        drawContinuationHeader(canvas, titlePaint, paint, attempt)
-        val startQuestionIndex = 8 + (pageIdx * questionsPerPage) + 1
-        drawQuestionsTable(canvas, titlePaint, paint, chunk, startY = 80f, startIndex = startQuestionIndex)
-        drawFooter(canvas, paint, currentPageNumber, totalPages, attempt.verificationId)
-
-        pdfDocument.finishPage(page)
-      }
-    }
-
-    // Save PDF to Documents Directory or Internal Cache
     val docsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
     if (!docsDir.exists()) docsDir.mkdirs()
 
-    val safeTestTitle = attempt.testTitle.replace(Regex("[^a-zA-Z0-9]"), "_").take(25)
-    val fileName = "H2S_Scorecard_${safeTestTitle}_${System.currentTimeMillis()}.pdf"
+    val safeCandidate = attempt.candidateName.replace(Regex("[^a-zA-Z0-9]"), "_").take(15)
+    val safeTestTitle = attempt.testTitle.replace(Regex("[^a-zA-Z0-9]"), "_").take(20)
+    val fileName = "H2S_Scorecard_${safeCandidate}_${safeTestTitle}_${System.currentTimeMillis()}.pdf"
     val file = File(docsDir, fileName)
 
-    FileOutputStream(file).use { out ->
-      pdfDocument.writeTo(out)
+    var generatedNatively = false
+    try {
+      val pdfDocument = PdfDocument()
+      try {
+        val paint = Paint().apply { isAntiAlias = true }
+        val titlePaint = Paint().apply {
+          isAntiAlias = true
+          typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        val questionsPerPage = 12
+        val totalQuestions = attempt.questionAttempts.size
+        val totalPages = if (totalQuestions <= 8) 1 else 1 + ((totalQuestions - 8 + questionsPerPage - 1) / questionsPerPage)
+
+        val dateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ROOT)
+        val dateString = dateFormat.format(Date(attempt.timestamp))
+
+        // PAGE 1: Official Header with Logo, Student Name, Exam Title, Metrics & Questions Table
+        run {
+          val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create()
+          val page = pdfDocument.startPage(pageInfo)
+          val canvas = page.canvas
+
+          drawHeader(canvas, titlePaint, paint, attempt, dateString)
+          drawCandidateDetails(canvas, titlePaint, paint, attempt)
+          drawScoreBreakdownCards(canvas, titlePaint, paint, attempt)
+
+          val startY = 300f
+          val firstPageQuestions = attempt.questionAttempts.take(8)
+          drawQuestionsTable(canvas, titlePaint, paint, firstPageQuestions, startY, startIndex = 1)
+          drawFooter(canvas, paint, 1, totalPages, attempt.verificationId)
+
+          pdfDocument.finishPage(page)
+        }
+
+        // SUBSEQUENT PAGES: Continuation of Questions
+        if (totalQuestions > 8) {
+          val remainingQuestions = attempt.questionAttempts.drop(8)
+          val chunks = remainingQuestions.chunked(questionsPerPage)
+
+          chunks.forEachIndexed { pageIdx, chunk ->
+            val currentPageNumber = pageIdx + 2
+            val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, currentPageNumber).create()
+            val page = pdfDocument.startPage(pageInfo)
+            val canvas = page.canvas
+
+            drawContinuationHeader(canvas, titlePaint, paint, attempt)
+            val startQuestionIndex = 8 + (pageIdx * questionsPerPage) + 1
+            drawQuestionsTable(canvas, titlePaint, paint, chunk, startY = 70f, startIndex = startQuestionIndex)
+            drawFooter(canvas, paint, currentPageNumber, totalPages, attempt.verificationId)
+
+            pdfDocument.finishPage(page)
+          }
+        }
+
+        FileOutputStream(file).use { out ->
+          pdfDocument.writeTo(out)
+        }
+        generatedNatively = file.exists() && file.length() > 500
+      } finally {
+        try {
+          pdfDocument.close()
+        } catch (_: Throwable) {}
+      }
+    } catch (_: Throwable) {
+      generatedNatively = false
     }
-    pdfDocument.close()
+
+    if (!generatedNatively || file.length() <= 500) {
+      writeStructuredPdfFallback(file, attempt)
+    }
 
     return file
+  }
+
+  private fun writeStructuredPdfFallback(file: File, attempt: ExamAttemptResult) {
+    val qLines = StringBuilder()
+    attempt.questionAttempts.forEachIndexed { idx, q ->
+      val status = if (q.isSkipped) "SKIPPED" else if (q.isCorrect) "CORRECT (+1.00)" else "WRONG (-0.25)"
+      val sanitizedTopic = q.topic.replace("(", "[").replace(")", "]")
+      val sanitizedExpl = q.explanation.take(45).replace("(", "[").replace(")", "]")
+      qLines.append("Q${idx + 1}: $sanitizedTopic - $status | Ans Option ${q.chosenIndex ?: -1} | $sanitizedExpl\n")
+    }
+
+    val streamContent = buildString {
+      append("BT /F1 15 Tf 40 790 Td (H2S STUDY - ODISHA GOVT RECRUITMENT PORTAL) Tj ET\n")
+      append("BT /F1 11 Tf 40 770 Td (OFFICIAL CBT SCORECARD & EXAMINATION AUDIT REPORT) Tj ET\n")
+      append("BT /F1 9 Tf 40 745 Td (Candidate Name: ${attempt.candidateName.replace("(", "[").replace(")", "]")} | District: ${attempt.candidateDistrict.replace("(", "[").replace(")", "]")}) Tj ET\n")
+      append("BT /F1 9 Tf 40 730 Td (Exam Title: ${attempt.testTitle.replace("(", "[").replace(")", "]")} | Category: ${attempt.category}) Tj ET\n")
+      append("BT /F1 9 Tf 40 715 Td (Verification ID: ${attempt.verificationId} | Marking Scheme: +1.00 / -0.25) Tj ET\n")
+      val totalQ = if (attempt.questionAttempts.isNotEmpty()) attempt.questionAttempts.size else (attempt.correctCount + attempt.wrongCount + attempt.skippedCount)
+      append("BT /F1 10 Tf 40 685 Td (--- PERFORMANCE SUMMARY ---) Tj ET\n")
+      append("BT /F1 9 Tf 40 668 Td (Net Score: ${attempt.netScore} / ${totalQ}.00 | Accuracy: ${attempt.accuracyPercent}%) Tj ET\n")
+      append("BT /F1 9 Tf 40 653 Td (Correct: ${attempt.correctCount} | Wrong: ${attempt.wrongCount} | Skipped: ${attempt.skippedCount} | Penalty: -${attempt.penaltyDeducted}) Tj ET\n")
+      append("BT /F1 9 Tf 40 638 Td (Status: Official Scorecard Verified | Negative Marking: 0.25 deducted per wrong) Tj ET\n")
+      append("BT /F1 10 Tf 40 610 Td (--- QUESTION BREAKDOWN LOG ---) Tj ET\n")
+      var lineY = 590
+      qLines.lines().forEach { line ->
+        if (line.isNotBlank() && lineY > 60) {
+          append("BT /F1 8 Tf 40 $lineY Td ($line) Tj ET\n")
+          lineY -= 15
+        }
+      }
+      append("BT /F1 8 Tf 40 30 Td (Official H2S STUDY Report Card - Retain for Offline Verification) Tj ET\n")
+    }
+
+    val streamBytes = streamContent.toByteArray(Charsets.UTF_8)
+    val streamLen = streamBytes.size
+
+    val pdfContent = buildString {
+      append("%PDF-1.4\n")
+      append("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+      append("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")
+      append("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n")
+      append("4 0 obj\n<< /Length $streamLen >>\nstream\n")
+      append(streamContent)
+      append("\nendstream\nendobj\n")
+      append("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n")
+      append("xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000224 00000 n \n0000000300 00000 n \n")
+      append("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n380\n%%EOF\n")
+    }
+
+    FileOutputStream(file).use { out ->
+      out.write(pdfContent.toByteArray(Charsets.UTF_8))
+    }
   }
 
   // --- DRAWING HELPERS ---
@@ -110,31 +175,97 @@ object PdfExporter {
     attempt: ExamAttemptResult,
     dateString: String
   ) {
-    // Purple Header Bar
-    paint.color = Color.rgb(59, 7, 100) // Purple900 #3B0764
-    canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 70f, paint)
+    // 1. Executive Dark Purple Header Background Bar
+    paint.color = Color.rgb(46, 8, 84) // Deep Royal Purple
+    canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 95f, paint)
 
-    // Brand Title
+    // 2. Official H2S STUDY Logo Emblem
+    drawLogoEmblem(canvas, titlePaint, paint, x = 20f, y = 14f, size = 52f)
+
+    // 3. Portal Branding & Subtitle
     titlePaint.color = Color.WHITE
-    titlePaint.textSize = 18f
-    canvas.drawText("H2S STUDY • ODISHA GOVT COMPETITIVE EXAMS", 24f, 28f, titlePaint)
+    titlePaint.textSize = 14f
+    canvas.drawText("H2S STUDY • ODISHA GOVT RECRUITMENT", 82f, 28f, titlePaint)
 
-    // Subtitle & Exam Category Badge
     paint.color = Color.rgb(221, 214, 254) // Purple200
-    paint.textSize = 10f
-    canvas.drawText("Official CBT Scorecard & Performance Audit • ${attempt.category} Examination", 24f, 44f, paint)
+    paint.textSize = 8.5f
+    canvas.drawText("Official CBT Scorecard & Examination Performance Audit • ${attempt.category} Exam", 82f, 40f, paint)
 
-    // Verification Date
-    paint.color = Color.rgb(251, 191, 36) // Amber400
-    paint.textSize = 9f
-    canvas.drawText("Attempt Date: $dateString", 24f, 58f, paint)
+    // 4. Prominent Student Name & Exam Title Banner Box in Header
+    val headerPillRect = RectF(82f, 48f, PAGE_WIDTH - 20f, 88f)
+    paint.color = Color.rgb(76, 29, 149) // Purple800
+    canvas.drawRoundRect(headerPillRect, 6f, 6f, paint)
+
+    // Subtle Gold Border for the Candidate Banner Box
+    paint.color = Color.rgb(245, 158, 11) // Amber500
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 1f
+    canvas.drawRoundRect(headerPillRect, 6f, 6f, paint)
+    paint.style = Paint.Style.FILL
+
+    // Student's Name in Banner
+    titlePaint.color = Color.rgb(254, 240, 138) // Light Gold
+    titlePaint.textSize = 10f
+    val studentText = "Candidate: ${attempt.candidateName.ifBlank { "Odisha Aspirant" }} • District: ${attempt.candidateDistrict.ifBlank { "Odisha" }}"
+    canvas.drawText(studentText, 90f, 63f, titlePaint)
+
+    // Exam Title in Banner
+    titlePaint.color = Color.WHITE
+    titlePaint.textSize = 9.5f
+    val examText = "Exam Title: ${attempt.testTitle} (+1.00 / -0.25 Marking Scheme)"
+    canvas.drawText(examText, 90f, 78f, titlePaint)
 
     // Verification ID on Top Right
-    titlePaint.color = Color.WHITE
-    titlePaint.textSize = 9f
+    paint.color = Color.rgb(251, 191, 36) // Amber400
+    paint.textSize = 8f
     val verifText = "ID: ${attempt.verificationId}"
-    val verifWidth = titlePaint.measureText(verifText)
-    canvas.drawText(verifText, PAGE_WIDTH - 24f - verifWidth, 28f, titlePaint)
+    val verifWidth = paint.measureText(verifText)
+    canvas.drawText(verifText, PAGE_WIDTH - 20f - verifWidth, 24f, paint)
+
+    val dateWidth = paint.measureText(dateString)
+    canvas.drawText(dateString, PAGE_WIDTH - 20f - dateWidth, 36f, paint)
+  }
+
+  /**
+   * Draws the official H2S STUDY logo emblem with a golden shield,
+   * inner purple core, bold monogram, and ribbon.
+   */
+  private fun drawLogoEmblem(
+    canvas: Canvas,
+    titlePaint: Paint,
+    paint: Paint,
+    x: Float,
+    y: Float,
+    size: Float
+  ) {
+    val rect = RectF(x, y, x + size, y + size)
+
+    // Outer Golden Ring/Shield
+    paint.color = Color.rgb(245, 158, 11) // Amber500 Gold
+    canvas.drawRoundRect(rect, 10f, 10f, paint)
+
+    // Inner Dark Purple Crest
+    val innerRect = RectF(x + 2.5f, y + 2.5f, x + size - 2.5f, y + size - 2.5f)
+    paint.color = Color.rgb(30, 27, 75) // Dark Indigo
+    canvas.drawRoundRect(innerRect, 8f, 8f, paint)
+
+    // "H2S" Monogram
+    titlePaint.color = Color.rgb(251, 191, 36) // Amber400
+    titlePaint.textSize = 14f
+    val monoText = "H2S"
+    val monoWidth = titlePaint.measureText(monoText)
+    canvas.drawText(monoText, x + (size - monoWidth) / 2f, y + 26f, titlePaint)
+
+    // Gold Ribbon Bar for "STUDY"
+    val ribbonRect = RectF(x + 5f, y + 33f, x + size - 5f, y + 46f)
+    paint.color = Color.rgb(245, 158, 11)
+    canvas.drawRoundRect(ribbonRect, 4f, 4f, paint)
+
+    titlePaint.color = Color.rgb(30, 27, 75)
+    titlePaint.textSize = 7.5f
+    val studyText = "STUDY"
+    val studyWidth = titlePaint.measureText(studyText)
+    canvas.drawText(studyText, x + (size - studyWidth) / 2f, y + 43f, titlePaint)
   }
 
   private fun drawCandidateDetails(
@@ -143,7 +274,7 @@ object PdfExporter {
     paint: Paint,
     attempt: ExamAttemptResult
   ) {
-    val boxRect = RectF(24f, 80f, PAGE_WIDTH - 24f, 142f)
+    val boxRect = RectF(20f, 104f, PAGE_WIDTH - 20f, 154f)
     paint.color = Color.rgb(248, 250, 252) // Slate50
     canvas.drawRoundRect(boxRect, 8f, 8f, paint)
 
@@ -153,25 +284,25 @@ object PdfExporter {
     canvas.drawRoundRect(boxRect, 8f, 8f, paint)
     paint.style = Paint.Style.FILL
 
-    // Column 1: Candidate Profile
+    // Column 1: Candidate Verification Info
     titlePaint.color = Color.rgb(30, 41, 59) // Slate800
-    titlePaint.textSize = 11f
-    canvas.drawText("Candidate: ${attempt.candidateName}", 36f, 102f, titlePaint)
+    titlePaint.textSize = 10.5f
+    canvas.drawText("Candidate Name: ${attempt.candidateName}", 32f, 122f, titlePaint)
 
     paint.color = Color.rgb(100, 116, 139) // Slate500
-    paint.textSize = 9.5f
-    canvas.drawText("District: ${attempt.candidateDistrict} • Odisha", 36f, 118f, paint)
-    canvas.drawText("Accuracy: ${attempt.accuracyPercent}%", 36f, 132f, paint)
+    paint.textSize = 9f
+    canvas.drawText("Registered District: ${attempt.candidateDistrict} • Odisha", 32f, 136f, paint)
+    canvas.drawText("Accuracy Level: ${attempt.accuracyPercent}%", 32f, 148f, paint)
 
-    // Column 2: Test Information
+    // Column 2: Exam & Qualification Status
     titlePaint.color = Color.rgb(88, 28, 135) // Purple800
-    canvas.drawText("Exam: ${attempt.testTitle}", 280f, 102f, titlePaint)
+    canvas.drawText("Exam Target: ${attempt.testTitle}", 280f, 122f, titlePaint)
 
     paint.color = Color.rgb(100, 116, 139)
-    canvas.drawText("Pattern: +1.00 Correct, -0.25 Negative Marking Penalty", 280f, 118f, paint)
-    val statusText = if (attempt.netScore > 0) "Status: QUALIFIED / PASSED" else "Status: NEEDS REVISION"
+    canvas.drawText("Evaluation: Odisha Public Service & Staff Selection Commissions", 280f, 136f, paint)
+    val statusText = if (attempt.netScore > 0) "Performance Status: QUALIFIED / EXAM READY" else "Performance Status: NEEDS REVISION"
     titlePaint.color = if (attempt.netScore > 0) Color.rgb(5, 150, 105) else Color.rgb(225, 29, 72)
-    canvas.drawText(statusText, 280f, 132f, titlePaint)
+    canvas.drawText(statusText, 280f, 148f, titlePaint)
   }
 
   private fun drawScoreBreakdownCards(
@@ -180,17 +311,17 @@ object PdfExporter {
     paint: Paint,
     attempt: ExamAttemptResult
   ) {
-    val cardWidth = (PAGE_WIDTH - 48f - 30f) / 4f
-    val cardHeight = 58f
-    val cardY = 152f
+    val cardWidth = (PAGE_WIDTH - 40f - 30f) / 4f
+    val cardHeight = 56f
+    val cardY = 164f
 
     // 1. Correct Card
     drawMetricCard(
       canvas, titlePaint, paint,
-      x = 24f, y = cardY, w = cardWidth, h = cardHeight,
+      x = 20f, y = cardY, w = cardWidth, h = cardHeight,
       title = "CORRECT",
       value = "+${attempt.correctCount}",
-      sub = "+1.00 pts each",
+      sub = "+1.00 mark each",
       bgColor = Color.rgb(236, 253, 245), // Emerald50
       textColor = Color.rgb(4, 120, 87) // Emerald700
     )
@@ -198,7 +329,7 @@ object PdfExporter {
     // 2. Incorrect Card
     drawMetricCard(
       canvas, titlePaint, paint,
-      x = 24f + (cardWidth + 10f), y = cardY, w = cardWidth, h = cardHeight,
+      x = 20f + (cardWidth + 10f), y = cardY, w = cardWidth, h = cardHeight,
       title = "INCORRECT",
       value = "${attempt.wrongCount}",
       sub = "-0.25 penalty",
@@ -209,7 +340,7 @@ object PdfExporter {
     // 3. Penalty Deducted Card
     drawMetricCard(
       canvas, titlePaint, paint,
-      x = 24f + (cardWidth + 10f) * 2, y = cardY, w = cardWidth, h = cardHeight,
+      x = 20f + (cardWidth + 10f) * 2, y = cardY, w = cardWidth, h = cardHeight,
       title = "PENALTY",
       value = String.format(Locale.ROOT, "-%.2f", attempt.penaltyDeducted),
       sub = "Marks lost",
@@ -220,7 +351,7 @@ object PdfExporter {
     // 4. Net Score Card
     drawMetricCard(
       canvas, titlePaint, paint,
-      x = 24f + (cardWidth + 10f) * 3, y = cardY, w = cardWidth, h = cardHeight,
+      x = 20f + (cardWidth + 10f) * 3, y = cardY, w = cardWidth, h = cardHeight,
       title = "NET SCORE",
       value = String.format(Locale.ROOT, "%.2f", attempt.netScore),
       sub = "${attempt.accuracyPercent}% Accuracy",
@@ -231,11 +362,11 @@ object PdfExporter {
     // Section Header for Breakdown Table
     titlePaint.color = Color.rgb(15, 23, 42) // Slate900
     titlePaint.textSize = 12f
-    canvas.drawText("Question-by-Question Marking Breakdown", 24f, 230f, titlePaint)
+    canvas.drawText("Question-by-Question Marking Audit", 20f, 242f, titlePaint)
 
     paint.color = Color.rgb(100, 116, 139)
     paint.textSize = 9f
-    canvas.drawText("Detailed audit of candidate choices, official answer keys, and marking deductions", 24f, 244f, paint)
+    canvas.drawText("Complete item-level breakdown of student choices, answer keys, and score deductions", 20f, 256f, paint)
   }
 
   private fun drawMetricCard(
@@ -272,7 +403,7 @@ object PdfExporter {
     // Subtext
     paint.color = Color.rgb(100, 116, 139)
     paint.textSize = 7.5f
-    canvas.drawText(sub, x + 8f, y + 49f, paint)
+    canvas.drawText(sub, x + 8f, y + 48f, paint)
   }
 
   private fun drawQuestionsTable(
@@ -287,17 +418,17 @@ object PdfExporter {
 
     // Table Header Bar
     paint.color = Color.rgb(241, 245, 249) // Slate100
-    canvas.drawRect(24f, curY, PAGE_WIDTH - 24f, curY + 20f, paint)
+    canvas.drawRect(20f, curY, PAGE_WIDTH - 20f, curY + 20f, paint)
 
     titlePaint.color = Color.rgb(51, 65, 85) // Slate700
     titlePaint.textSize = 8.5f
 
-    canvas.drawText("#", 30f, curY + 14f, titlePaint)
-    canvas.drawText("Topic", 52f, curY + 14f, titlePaint)
+    canvas.drawText("#", 26f, curY + 14f, titlePaint)
+    canvas.drawText("Topic", 48f, curY + 14f, titlePaint)
     canvas.drawText("Question Statement", 120f, curY + 14f, titlePaint)
-    canvas.drawText("Candidate", 365f, curY + 14f, titlePaint)
-    canvas.drawText("Answer Key", 430f, curY + 14f, titlePaint)
-    canvas.drawText("Marking", 500f, curY + 14f, titlePaint)
+    canvas.drawText("Student Choice", 365f, curY + 14f, titlePaint)
+    canvas.drawText("Answer Key", 435f, curY + 14f, titlePaint)
+    canvas.drawText("Marking", 505f, curY + 14f, titlePaint)
 
     curY += 24f
 
@@ -305,20 +436,20 @@ object PdfExporter {
       val qNum = startIndex + idx
       val rowBg = if (idx % 2 == 0) Color.WHITE else Color.rgb(248, 250, 252)
       paint.color = rowBg
-      canvas.drawRect(24f, curY - 12f, PAGE_WIDTH - 24f, curY + 18f, paint)
+      canvas.drawRect(20f, curY - 12f, PAGE_WIDTH - 20f, curY + 18f, paint)
 
       // Q Number
       paint.color = Color.rgb(71, 85, 105)
       paint.textSize = 8f
-      canvas.drawText("Q$qNum", 30f, curY + 2f, paint)
+      canvas.drawText("Q$qNum", 26f, curY + 2f, paint)
 
       // Topic
       paint.color = Color.rgb(107, 33, 168)
       paint.textSize = 8f
       val topicText = q.topic.take(14)
-      canvas.drawText(topicText, 52f, curY + 2f, paint)
+      canvas.drawText(topicText, 48f, curY + 2f, paint)
 
-      // Question preview (truncated to fit)
+      // Question preview
       paint.color = Color.rgb(30, 41, 59)
       paint.textSize = 8f
       val shortQ = if (q.question.length > 50) q.question.take(48) + "..." else q.question
@@ -336,7 +467,7 @@ object PdfExporter {
       // Correct answer
       val correctText = "Opt ${(q.correctIndex + 'A'.code).toChar()}"
       paint.color = Color.rgb(4, 120, 87)
-      canvas.drawText(correctText, 430f, curY + 2f, paint)
+      canvas.drawText(correctText, 435f, curY + 2f, paint)
 
       // Marking Result
       val markText = when {
@@ -350,7 +481,7 @@ object PdfExporter {
         q.isSkipped -> Color.rgb(100, 116, 139)
         else -> Color.rgb(225, 29, 72)
       }
-      canvas.drawText(markText, 500f, curY + 2f, titlePaint)
+      canvas.drawText(markText, 505f, curY + 2f, titlePaint)
 
       curY += 24f
     }
@@ -362,18 +493,21 @@ object PdfExporter {
     paint: Paint,
     attempt: ExamAttemptResult
   ) {
-    paint.color = Color.rgb(59, 7, 100)
-    canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 40f, paint)
+    paint.color = Color.rgb(46, 8, 84)
+    canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 48f, paint)
+
+    // Compact Logo
+    drawLogoEmblem(canvas, titlePaint, paint, x = 16f, y = 8f, size = 32f)
 
     titlePaint.color = Color.WHITE
-    titlePaint.textSize = 12f
-    canvas.drawText("H2S STUDY • ${attempt.testTitle} • Results Breakdown", 24f, 24f, titlePaint)
+    titlePaint.textSize = 10f
+    canvas.drawText("H2S STUDY • ${attempt.candidateName} • ${attempt.testTitle}", 56f, 24f, titlePaint)
 
     paint.color = Color.rgb(221, 214, 254)
-    paint.textSize = 9f
+    paint.textSize = 8.5f
     val idText = "Verification: ${attempt.verificationId}"
     val idWidth = paint.measureText(idText)
-    canvas.drawText(idText, PAGE_WIDTH - 24f - idWidth, 24f, paint)
+    canvas.drawText(idText, PAGE_WIDTH - 20f - idWidth, 24f, paint)
   }
 
   private fun drawFooter(
@@ -383,25 +517,21 @@ object PdfExporter {
     totalPages: Int,
     verificationId: String
   ) {
-    val footerY = PAGE_HEIGHT - 24f
+    val footerY = PAGE_HEIGHT - 20f
 
-    // Divider line
     paint.color = Color.rgb(226, 232, 240)
     paint.strokeWidth = 1f
-    canvas.drawLine(24f, footerY - 12f, PAGE_WIDTH - 24f, footerY - 12f, paint)
+    canvas.drawLine(20f, footerY - 12f, PAGE_WIDTH - 20f, footerY - 12f, paint)
 
     paint.color = Color.rgb(148, 163, 184)
     paint.textSize = 8f
-    canvas.drawText("Verified by H2S STUDY • Developer Hemanand Hans (Kalahandi, Odisha)", 24f, footerY, paint)
+    canvas.drawText("Official H2S STUDY Report • Developer Hemanand Hans (Kalahandi, Odisha)", 20f, footerY, paint)
 
     val pageText = "Page $currentPage of $totalPages"
     val pageWidth = paint.measureText(pageText)
-    canvas.drawText(pageText, PAGE_WIDTH - 24f - pageWidth, footerY, paint)
+    canvas.drawText(pageText, PAGE_WIDTH - 20f - pageWidth, footerY, paint)
   }
 
-  /**
-   * Helper to launch a viewer or share sheet for the exported PDF file.
-   */
   fun shareOrViewPdf(context: Context, file: File) {
     try {
       val uri: Uri = FileProvider.getUriForFile(
@@ -422,7 +552,6 @@ object PdfExporter {
       chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(chooser)
     } catch (_: Exception) {
-      // Fallback: If share sheet is unavailable, open with ACTION_VIEW
       try {
         val uri: Uri = FileProvider.getUriForFile(
           context,

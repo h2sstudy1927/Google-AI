@@ -93,10 +93,10 @@ fun AuthGateScreen(
   var isGoogleLoading by remember { mutableStateOf(false) }
   var isLoginTab by remember { mutableStateOf(true) }
 
-  // Sign In Form State with auto-remembered credentials (Default to Developer Hemanand Hans)
-  var loginMobile by remember { mutableStateOf(initialMobile.ifBlank { "8327777148" }) }
-  var loginPassword by remember { mutableStateOf(initialPassword.ifBlank { "8327777148" }) }
-  var rememberCredentials by remember { mutableStateOf(true) }
+  // Sign In Form State: Start completely blank. Students and teachers must enter their mobile & password.
+  var loginMobile by remember { mutableStateOf("") }
+  var loginPassword by remember { mutableStateOf("") }
+  var rememberCredentials by remember { mutableStateOf(false) }
   var isLoginPasswordVisible by remember { mutableStateOf(false) }
 
   // Sign Up Form State (1st time user)
@@ -335,14 +335,14 @@ fun AuthGateScreen(
         }
 
         errorMessage?.let { msg ->
-          Box(
+          Column(
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 20.dp, vertical = 4.dp)
-              .clip(RoundedCornerShape(10.dp))
+              .clip(RoundedCornerShape(12.dp))
               .background(Color(0xFFFFF1F2))
-              .border(1.dp, Color(0xFFFECDD3), RoundedCornerShape(10.dp))
-              .padding(10.dp)
+              .border(1.dp, Color(0xFFFECDD3), RoundedCornerShape(12.dp))
+              .padding(12.dp)
           ) {
             Text(
               text = msg,
@@ -350,6 +350,24 @@ fun AuthGateScreen(
               fontSize = 12.sp,
               fontWeight = FontWeight.Medium
             )
+            if (isLoginTab && (msg.contains("Sign Up", ignoreCase = true) || msg.contains("1st time", ignoreCase = true))) {
+              Spacer(modifier = Modifier.height(8.dp))
+              Button(
+                onClick = {
+                  isLoginTab = false
+                  suMobile = loginMobile
+                  errorMessage = null
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE123C)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(36.dp)
+                  .testTag("switch_to_signup_btn")
+              ) {
+                Text("👉 1st Time User? Click to Sign Up", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
           }
         }
 
@@ -426,52 +444,21 @@ fun AuthGateScreen(
               )
             }
 
-            // 1-Tap Quick Demo Credentials
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Manual Login Guidance
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFFF8FAFC))
+                .border(1.dp, Slate200, RoundedCornerShape(12.dp))
+                .padding(12.dp)
             ) {
-              Box(
-                modifier = Modifier
-                  .weight(1f)
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(Color(0xFFF1F5F9))
-                  .clickable {
-                    loginMobile = "9861012345"
-                    loginPassword = "odisha2026"
-                  }
-                  .padding(vertical = 8.dp, horizontal = 8.dp),
-                contentAlignment = Alignment.Center
-              ) {
-                Text(
-                  text = "👤 Candidate (Aarav)",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = Purple700
-                )
-              }
-
-              Box(
-                modifier = Modifier
-                  .weight(1f)
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(Color(0xFFFEF3C7))
-                  .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(10.dp))
-                  .clickable {
-                    loginMobile = "8327777148"
-                    loginPassword = "8327777148"
-                  }
-                  .padding(vertical = 8.dp, horizontal = 8.dp)
-                  .testTag("fill_developer_credentials"),
-                contentAlignment = Alignment.Center
-              ) {
-                Text(
-                  text = "👑 Developer (Hemanand Hans)",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = Color(0xFF92400E)
-                )
-              }
+              Text(
+                text = "ℹ️ Students and Teachers must enter their registered 10-digit mobile number and password to log in. 1st-time candidates must sign up first using the tab above.",
+                fontSize = 11.sp,
+                color = Slate600,
+                lineHeight = 16.sp
+              )
             }
 
             Button(

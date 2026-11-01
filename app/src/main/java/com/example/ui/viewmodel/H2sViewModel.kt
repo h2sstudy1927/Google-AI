@@ -88,10 +88,10 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private val authPrefs = application.getSharedPreferences("h2s_auth_prefs", android.content.Context.MODE_PRIVATE)
-  val rememberedMobile = MutableStateFlow(authPrefs.getString("remembered_mobile", "8327777148") ?: "8327777148")
-  val rememberedPassword = MutableStateFlow(authPrefs.getString("remembered_password", "8327777148") ?: "8327777148")
+  val rememberedMobile = MutableStateFlow("")
+  val rememberedPassword = MutableStateFlow("")
 
-  private val _currentScreen = MutableStateFlow<Screen>(Screen.Home)
+  private val _currentScreen = MutableStateFlow<Screen>(Screen.Auth)
   val currentScreen: StateFlow<Screen> = _currentScreen.asStateFlow()
 
   val currentUser: StateFlow<UserSession?> = repository.getCurrentSession()
@@ -280,6 +280,8 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   init {
     viewModelScope.launch {
       repository.initializeDatabaseIfEmpty()
+      // Enforce: No automatic login. Candidates and teachers must explicitly log in.
+      repository.signOut()
     }
   }
 
