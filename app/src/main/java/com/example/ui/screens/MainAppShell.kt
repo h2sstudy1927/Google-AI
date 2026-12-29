@@ -39,6 +39,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +76,7 @@ fun MainAppShell(
 ) {
   val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
   val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+  val isSessionReady by viewModel.isSessionReady.collectAsStateWithLifecycle()
   val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
   val allTests by viewModel.allTests.collectAsStateWithLifecycle()
   val activeTest by viewModel.activeTest.collectAsStateWithLifecycle()
@@ -98,6 +100,14 @@ fun MainAppShell(
   val handRaised by viewModel.handRaised.collectAsStateWithLifecycle()
   val chatMessages by viewModel.liveChatMessages.collectAsStateWithLifecycle()
   val chatFilterDoubtsOnly by viewModel.chatFilterDoubtsOnly.collectAsStateWithLifecycle()
+  val isLiveBroadcasting by viewModel.isLiveBroadcasting.collectAsStateWithLifecycle()
+  val liveBroadcastSeconds by viewModel.liveBroadcastSeconds.collectAsStateWithLifecycle()
+  val liveClassTitle by viewModel.liveClassTitle.collectAsStateWithLifecycle()
+  val liveClassCategory by viewModel.liveClassCategory.collectAsStateWithLifecycle()
+  val isHostMicOn by viewModel.isHostMicOn.collectAsStateWithLifecycle()
+  val isHostCameraOn by viewModel.isHostCameraOn.collectAsStateWithLifecycle()
+  val pinnedClassNotice by viewModel.pinnedClassNotice.collectAsStateWithLifecycle()
+  val isDeveloperPreviewAsStudent by viewModel.isDeveloperPreviewAsStudent.collectAsStateWithLifecycle()
 
   val aiChatMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
   val approvalRequests by viewModel.approvalRequests.collectAsStateWithLifecycle()
@@ -139,19 +149,48 @@ fun MainAppShell(
       is Screen.ExamHall -> viewModel.navigateTo(Screen.FolderDetail(selectedCategory))
       is Screen.Scorecard -> viewModel.navigateTo(Screen.Home)
       is Screen.FolderDetail -> viewModel.navigateTo(Screen.Home)
-      is Screen.CreateMock -> viewModel.navigateTo(Screen.FolderDetail(selectedCategory))
+      is Screen.CreateMock -> viewModel.navigateTo(Screen.Home)
       else -> viewModel.navigateTo(Screen.Home)
     }
   }
 
-  val isTeacherOrAdmin = currentUser?.role == "teacher" || currentUser?.isAdmin == true
+  val isDeveloperWindow = viewModel.hasFacultyAccess(currentUser)
+  val isTeacherOrAdmin = isDeveloperWindow
   val pendingReqCount = approvalRequests.count { it.status == "pending" }
   val isExamMode = currentScreen is Screen.ExamHall || currentScreen is Screen.ExamInstructions
 
   val rememberedMobile by viewModel.rememberedMobile.collectAsStateWithLifecycle()
   val rememberedPassword by viewModel.rememberedPassword.collectAsStateWithLifecycle()
+  var showLogoutConfirmDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
-  // Auth gate if signed out
+  // Wait briefly while Room loads the persisted session so logged-in users never see a login flash
+  if (!isSessionReady) {
+    Box(
+      modifier = modifier
+        .fillMaxSize()
+        .background(Purple950),
+      contentAlignment = Alignment.Center
+    ) {
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+          text = "H2S STUDY",
+          color = Color.White,
+          fontSize = 24.sp,
+          fontWeight = FontWeight.Black,
+          letterSpacing = 1.sp
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+          text = "Restoring your session...",
+          color = Purple200,
+          fontSize = 12.sp
+        )
+      }
+    }
+    return
+  }
+
+  // Auth gate ONLY when no active persisted session exists or user intentionally logged out
   if (currentUser == null || currentScreen == Screen.Auth) {
     AuthGateScreen(
       initialMobile = rememberedMobile,
@@ -174,200 +213,290 @@ fun MainAppShell(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
-    containerColor = if (isExamMode) Color(0xFF14171C) else Slate50,
+    containerColor = if (currentScreen is Screen.ExamHall) Color.White else if (isExamMode) Color(0xFF14171C) else Slate50,
     contentWindowInsets = if (isExamMode) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
     topBar = {
       if (!isExamMode) {
         TopAppBar(
           title = {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-              text = "H2S STUDY",
-              color = Color.White,
-              fontWeight = FontWeight.Black,
-              fontSize = 17.sp,
-              letterSpacing = 0.5.sp
-            )
-            Text(
-              text = " • Odisha Govt Exams",
-              color = Purple200,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Normal,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-        },
-        navigationIcon = {
-          IconButton(
-            onClick = { viewModel.navigateTo(Screen.Home) },
-            modifier = Modifier.testTag("top_home_btn")
-          ) {
-            Text("☰", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-          }
-        },
-        actions = {
-          // Security & Backups Center
-          IconButton(
-            onClick = { viewModel.setSecurityDialogVisible(true) },
-            modifier = Modifier.testTag("top_security_center_btn")
-          ) {
-            Text("🛡️", fontSize = 18.sp)
-          }
-
-          // Notification Bell with Badge
-          IconButton(
-            onClick = { viewModel.setNotificationsDialogVisible(true) },
-            modifier = Modifier.testTag("notif_bell_btn")
-          ) {
-            BadgedBox(
-              badge = {
-                if (pendingReqCount > 0) {
-                  Badge(containerColor = Rose500) {
-                    Text("$pendingReqCount", color = Color.White, fontSize = 9.sp)
-                  }
-                }
-              }
-            ) {
-              Text("🔔", fontSize = 18.sp)
-            }
-          }
-
-          // User Name Pill with Active Dot / Developer Master Badge
-          val isDev = currentUser?.mobile == "8327777148" || currentUser?.isAdmin == true
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(10.dp))
-              .background(if (isDev) Color(0xFF451A03) else Purple950.copy(alpha = 0.7f))
-              .border(1.dp, if (isDev) Amber400 else Purple700, RoundedCornerShape(10.dp))
-              .padding(horizontal = 8.dp, vertical = 4.dp)
-          ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              if (isDev) {
-                Text("👑", fontSize = 11.sp)
-                Spacer(modifier = Modifier.width(4.dp))
-              } else {
-                Box(
-                  modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(Emerald400)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-              }
               Text(
-                text = if (isDev) "Hemanand Hans (Dev)" else (currentUser?.name ?: "Candidate"),
-                color = if (isDev) Amber400 else Color.White,
+                text = if (isDeveloperWindow) "H2S STUDIO" else "H2S STUDY",
+                color = if (isDeveloperWindow) Amber400 else Color.White,
+                fontWeight = FontWeight.Black,
+                fontSize = 17.sp,
+                letterSpacing = 0.5.sp
+              )
+              Text(
+                text = if (isDeveloperWindow) " • Developer Window" else " • Student Portal",
+                color = if (isDeveloperWindow) Color(0xFFFDE68A) else Purple200,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
               )
             }
-          }
+          },
+          navigationIcon = {
+            IconButton(
+              onClick = { viewModel.navigateTo(Screen.Home) },
+              modifier = Modifier.testTag("top_home_btn")
+            ) {
+              Text(
+                text = if (isDeveloperWindow) "👑" else "☰",
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          },
+          actions = {
+            // Security & Backups Center (Developer Window Only)
+            if (isDeveloperWindow) {
+              IconButton(
+                onClick = { viewModel.setSecurityDialogVisible(true) },
+                modifier = Modifier.testTag("top_security_center_btn")
+              ) {
+                Text("🛡️", fontSize = 18.sp)
+              }
+            }
 
-          Spacer(modifier = Modifier.width(6.dp))
+            // Notification Bell (Shows Teacher Approval badge ONLY for Developer Window)
+            IconButton(
+              onClick = { viewModel.setNotificationsDialogVisible(true) },
+              modifier = Modifier.testTag("notif_bell_btn")
+            ) {
+              BadgedBox(
+                badge = {
+                  if (isDeveloperWindow && pendingReqCount > 0) {
+                    Badge(containerColor = Rose500) {
+                      Text("$pendingReqCount", color = Color.White, fontSize = 9.sp)
+                    }
+                  }
+                }
+              ) {
+                Text("🔔", fontSize = 18.sp)
+              }
+            }
 
-          // Logout Button
-          Text(
-            text = "Logout",
-            color = Purple200,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-              .clickable { viewModel.signOut() }
-              .padding(horizontal = 6.dp, vertical = 4.dp)
-              .testTag("logout_btn")
+            // User Name Pill: Gold Executive Badge for Developer, Clean Student Pill for Students
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isDeveloperWindow) Color(0xFF451A03) else Purple950.copy(alpha = 0.7f))
+                .border(1.dp, if (isDeveloperWindow) Amber400 else Purple700, RoundedCornerShape(10.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .testTag(if (isDeveloperWindow) "developer_window_badge" else "student_window_badge")
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isDeveloperWindow) {
+                  Text("👑", fontSize = 11.sp)
+                  Spacer(modifier = Modifier.width(4.dp))
+                } else {
+                  Box(
+                    modifier = Modifier
+                      .size(6.dp)
+                      .clip(CircleShape)
+                      .background(Emerald400)
+                  )
+                  Spacer(modifier = Modifier.width(5.dp))
+                }
+                Text(
+                  text = if (isDeveloperWindow) "Hemanand (Dev)" else (currentUser?.name ?: "Student"),
+                  color = if (isDeveloperWindow) Amber400 else Color.White,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            // Logout Button (requires intentional confirmation)
+            Text(
+              text = "Logout",
+              color = if (isDeveloperWindow) Color(0xFFFDE68A) else Purple200,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier
+                .clickable { showLogoutConfirmDialog = true }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .testTag("logout_btn")
+            )
+          },
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = if (isDeveloperWindow) Color(0xFF140B2D) else Purple900
           )
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Purple900)
-      )
-    }
-  },
-  bottomBar = {
-    if (!isExamMode) {
-      NavigationBar(
-        containerColor = Color.White,
-        contentColor = Purple900,
-        tonalElevation = 8.dp,
-        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
-      ) {
+        )
+      }
+    },
+    bottomBar = {
+      if (!isExamMode) {
         val activeBottomTab = when (currentScreen) {
           Screen.Home -> "home"
           is Screen.FolderDetail, is Screen.ExamInstructions, is Screen.ExamHall, Screen.Scorecard -> "mocks"
           Screen.LiveClass -> "live"
           Screen.AiMentor -> "ai"
+          Screen.CreateMock -> "create_mock"
           else -> "home"
         }
 
-        NavigationBarItem(
-          selected = activeBottomTab == "home",
-          onClick = { viewModel.navigateTo(Screen.Home) },
-          icon = { Text("🏠", fontSize = 18.sp) },
-          label = { Text("Home", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-          colors = NavigationBarItemDefaults.colors(
-            indicatorColor = Purple200.copy(alpha = 0.5f),
-            selectedTextColor = Purple900,
-            unselectedTextColor = Slate400
-          ),
-          modifier = Modifier.testTag("nav_item_home")
-        )
+        if (isDeveloperWindow) {
+          // DEVELOPER STUDIO BOTTOM NAVIGATION BAR (Includes Add Mock & Take Live Class)
+          NavigationBar(
+            containerColor = Color(0xFF140B2D),
+            contentColor = Amber400,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+              .windowInsetsPadding(WindowInsets.navigationBars)
+              .testTag("developer_bottom_nav")
+          ) {
+            NavigationBarItem(
+              selected = activeBottomTab == "home",
+              onClick = { viewModel.navigateTo(Screen.Home) },
+              icon = { Text("🏠", fontSize = 18.sp) },
+              label = { Text("Studio", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Amber400.copy(alpha = 0.25f),
+                selectedTextColor = Amber400,
+                unselectedTextColor = Purple200
+              ),
+              modifier = Modifier.testTag("nav_item_home")
+            )
 
-        NavigationBarItem(
-          selected = activeBottomTab == "mocks",
-          onClick = { viewModel.openFolder("ALL") },
-          icon = { Text("📚", fontSize = 18.sp) },
-          label = { Text("Mocks", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-          colors = NavigationBarItemDefaults.colors(
-            indicatorColor = Purple200.copy(alpha = 0.5f),
-            selectedTextColor = Purple900,
-            unselectedTextColor = Slate400
-          ),
-          modifier = Modifier.testTag("nav_item_mocks")
-        )
+            NavigationBarItem(
+              selected = activeBottomTab == "create_mock",
+              onClick = { viewModel.openCreateMockForCategory("ALL") },
+              icon = { Text("➕", fontSize = 18.sp) },
+              label = { Text("Add Mock", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Amber400.copy(alpha = 0.25f),
+                selectedTextColor = Amber400,
+                unselectedTextColor = Purple200
+              ),
+              modifier = Modifier.testTag("nav_item_add_mock")
+            )
 
-        NavigationBarItem(
-          selected = activeBottomTab == "live",
-          onClick = { viewModel.navigateTo(Screen.LiveClass) },
-          icon = { Text("🎥", fontSize = 18.sp) },
-          label = { Text("Live Class", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-          colors = NavigationBarItemDefaults.colors(
-            indicatorColor = Purple200.copy(alpha = 0.5f),
-            selectedTextColor = Purple900,
-            unselectedTextColor = Slate400
-          ),
-          modifier = Modifier.testTag("nav_item_live")
-        )
+            NavigationBarItem(
+              selected = activeBottomTab == "live",
+              onClick = { viewModel.navigateTo(Screen.LiveClass) },
+              icon = { Text(if (isLiveBroadcasting) "🔴" else "🎥", fontSize = 18.sp) },
+              label = { Text("Take Live", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Amber400.copy(alpha = 0.25f),
+                selectedTextColor = Amber400,
+                unselectedTextColor = Purple200
+              ),
+              modifier = Modifier.testTag("nav_item_live")
+            )
 
-        NavigationBarItem(
-          selected = activeBottomTab == "ai",
-          onClick = { viewModel.navigateTo(Screen.AiMentor) },
-          icon = { Text("🤖", fontSize = 18.sp) },
-          label = { Text("AI Mentor", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-          colors = NavigationBarItemDefaults.colors(
-            indicatorColor = Purple200.copy(alpha = 0.5f),
-            selectedTextColor = Purple900,
-            unselectedTextColor = Slate400
-          ),
-          modifier = Modifier.testTag("nav_item_ai")
-        )
+            NavigationBarItem(
+              selected = activeBottomTab == "mocks",
+              onClick = { viewModel.openFolder("ALL") },
+              icon = { Text("📚", fontSize = 18.sp) },
+              label = { Text("Mocks", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Amber400.copy(alpha = 0.25f),
+                selectedTextColor = Amber400,
+                unselectedTextColor = Purple200
+              ),
+              modifier = Modifier.testTag("nav_item_mocks")
+            )
 
-        NavigationBarItem(
-          selected = false,
-          onClick = {
-            viewModel.showToast("Candidate: ${currentUser?.name} • District: ${currentUser?.district} (${currentUser?.role})")
-          },
-          icon = { Text("👤", fontSize = 18.sp) },
-          label = { Text("Profile", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-          colors = NavigationBarItemDefaults.colors(
-            selectedTextColor = Purple900,
-            unselectedTextColor = Slate400
-          ),
-          modifier = Modifier.testTag("nav_item_profile")
-        )
+            NavigationBarItem(
+              selected = activeBottomTab == "ai",
+              onClick = { viewModel.navigateTo(Screen.AiMentor) },
+              icon = { Text("🤖", fontSize = 18.sp) },
+              label = { Text("AI Mentor", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Amber400.copy(alpha = 0.25f),
+                selectedTextColor = Amber400,
+                unselectedTextColor = Purple200
+              ),
+              modifier = Modifier.testTag("nav_item_ai")
+            )
+          }
+        } else {
+          // NORMAL STUDENT PORTAL BOTTOM NAVIGATION BAR (Clean Student Experience)
+          NavigationBar(
+            containerColor = Color.White,
+            contentColor = Purple900,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+              .windowInsetsPadding(WindowInsets.navigationBars)
+              .testTag("student_bottom_nav")
+          ) {
+            NavigationBarItem(
+              selected = activeBottomTab == "home",
+              onClick = { viewModel.navigateTo(Screen.Home) },
+              icon = { Text("🏠", fontSize = 18.sp) },
+              label = { Text("Home", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Purple200.copy(alpha = 0.5f),
+                selectedTextColor = Purple900,
+                unselectedTextColor = Slate400
+              ),
+              modifier = Modifier.testTag("nav_item_home")
+            )
+
+            NavigationBarItem(
+              selected = activeBottomTab == "mocks",
+              onClick = { viewModel.openFolder("ALL") },
+              icon = { Text("📚", fontSize = 18.sp) },
+              label = { Text("Mocks", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Purple200.copy(alpha = 0.5f),
+                selectedTextColor = Purple900,
+                unselectedTextColor = Slate400
+              ),
+              modifier = Modifier.testTag("nav_item_mocks")
+            )
+
+            NavigationBarItem(
+              selected = activeBottomTab == "live",
+              onClick = { viewModel.navigateTo(Screen.LiveClass) },
+              icon = { Text("🎥", fontSize = 18.sp) },
+              label = { Text("Live Class", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Purple200.copy(alpha = 0.5f),
+                selectedTextColor = Purple900,
+                unselectedTextColor = Slate400
+              ),
+              modifier = Modifier.testTag("nav_item_live")
+            )
+
+            NavigationBarItem(
+              selected = activeBottomTab == "ai",
+              onClick = { viewModel.navigateTo(Screen.AiMentor) },
+              icon = { Text("🤖", fontSize = 18.sp) },
+              label = { Text("AI Mentor", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Purple200.copy(alpha = 0.5f),
+                selectedTextColor = Purple900,
+                unselectedTextColor = Slate400
+              ),
+              modifier = Modifier.testTag("nav_item_ai")
+            )
+
+            NavigationBarItem(
+              selected = false,
+              onClick = {
+                viewModel.showToast("Student: ${currentUser?.name} • District: ${currentUser?.district}")
+              },
+              icon = { Text("👤", fontSize = 18.sp) },
+              label = { Text("Profile", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              colors = NavigationBarItemDefaults.colors(
+                selectedTextColor = Purple900,
+                unselectedTextColor = Slate400
+              ),
+              modifier = Modifier.testTag("nav_item_profile")
+            )
+          }
+        }
       }
     }
-  }
-) { innerPadding ->
+  ) { innerPadding ->
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -382,10 +511,16 @@ fun MainAppShell(
             latestAttempt = latestAttempt,
             totalAttempted = totalTestsAttempted,
             averageScore = averageScore,
+            isDeveloperWindow = isDeveloperWindow,
+            pendingApprovalsCount = pendingReqCount,
+            isLiveBroadcasting = isLiveBroadcasting,
             onSelectCategory = { cat -> viewModel.openFolder(cat) },
             onAttemptTest = { test -> viewModel.openExamInstructions(test) },
             onOpenLiveClass = { viewModel.navigateTo(Screen.LiveClass) },
             onOpenAiMentor = { viewModel.navigateTo(Screen.AiMentor) },
+            onOpenCreateMock = { cat -> viewModel.openCreateMockForCategory(cat) },
+            onOpenApprovals = { viewModel.setNotificationsDialogVisible(true) },
+            onOpenSecurityCenter = { viewModel.setSecurityDialogVisible(true) },
             onReviewAttempt = { viewModel.navigateTo(Screen.Scorecard) },
             onShowToast = { msg -> viewModel.showToast(msg) },
             onOpenCommunity = { viewModel.setCommunityDialogVisible(true) }
@@ -446,7 +581,9 @@ fun MainAppShell(
               onSetShowSubmitConfirmModal = { show -> viewModel.setShowSubmitConfirmModal(show) },
               onSetShowReportDialog = { show -> viewModel.setShowReportDialog(show) },
               onSubmitExam = { viewModel.submitExam() },
-              onExitExam = { viewModel.navigateTo(Screen.FolderDetail(selectedCategory)) }
+              onExitExam = { viewModel.navigateTo(Screen.FolderDetail(selectedCategory)) },
+              candidateName = currentUser?.name ?: "Aspirant",
+              candidateDistrict = currentUser?.district ?: "Odisha"
             )
           }
         }
@@ -463,7 +600,15 @@ fun MainAppShell(
 
         Screen.LiveClass -> {
           LiveWhiteboardScreen(
-            isTeacher = isTeacherOrAdmin,
+            isTeacher = isDeveloperWindow,
+            isLiveBroadcasting = isLiveBroadcasting,
+            liveBroadcastSeconds = liveBroadcastSeconds,
+            liveClassTitle = liveClassTitle,
+            liveClassCategory = liveClassCategory,
+            isHostMicOn = isHostMicOn,
+            isHostCameraOn = isHostCameraOn,
+            pinnedClassNotice = pinnedClassNotice,
+            isPreviewAsStudent = isDeveloperPreviewAsStudent,
             whiteboardStrokes = whiteboardStrokes,
             activeStroke = activeStroke,
             currentTool = currentTool,
@@ -474,6 +619,12 @@ fun MainAppShell(
             handRaised = handRaised,
             chatMessages = chatMessages,
             chatFilterDoubtsOnly = chatFilterDoubtsOnly,
+            onToggleLiveBroadcast = { viewModel.toggleLiveBroadcast() },
+            onUpdateLiveTopic = { title, cat -> viewModel.updateLiveClassTopic(title, cat) },
+            onToggleHostMic = { viewModel.toggleHostMic() },
+            onToggleHostCamera = { viewModel.toggleHostCamera() },
+            onPinAnnouncement = { notice -> viewModel.pinLiveAnnouncement(notice) },
+            onSetPreviewAsStudent = { preview -> viewModel.setDeveloperPreviewAsStudent(preview) },
             onStartDrawing = { pt -> viewModel.startDrawing(pt) },
             onUpdateDrawing = { pt -> viewModel.updateDrawing(pt) },
             onFinishDrawing = { viewModel.finishDrawing() },
@@ -502,22 +653,28 @@ fun MainAppShell(
         }
 
         Screen.CreateMock -> {
-          CreateMockScreen(
-            draftTitle = draftTitle,
-            draftCategory = draftCategory,
-            draftQuestions = draftQuestions,
-            onUpdateTitle = { t -> viewModel.updateDraftTitle(t) },
-            onUpdateCategory = { c -> viewModel.updateDraftCategory(c) },
-            onUpdateQuestion = { idx, q -> viewModel.updateDraftQuestion(idx, q) },
-            onAddQuestion = { viewModel.addDraftQuestion() },
-            onRemoveQuestion = { idx -> viewModel.removeDraftQuestion(idx) },
-            onPublish = {
-              viewModel.publishDraftMock {
-                viewModel.navigateTo(Screen.FolderDetail(draftCategory))
-              }
-            },
-            onCancel = { viewModel.navigateTo(Screen.FolderDetail(selectedCategory)) }
-          )
+          if (isDeveloperWindow) {
+            CreateMockScreen(
+              draftTitle = draftTitle,
+              draftCategory = draftCategory,
+              draftQuestions = draftQuestions,
+              onUpdateTitle = { t -> viewModel.updateDraftTitle(t) },
+              onUpdateCategory = { c -> viewModel.updateDraftCategory(c) },
+              onUpdateQuestion = { idx, q -> viewModel.updateDraftQuestion(idx, q) },
+              onAddQuestion = { viewModel.addDraftQuestion() },
+              onRemoveQuestion = { idx -> viewModel.removeDraftQuestion(idx) },
+              onPublish = {
+                viewModel.publishDraftMock {
+                  viewModel.navigateTo(Screen.FolderDetail(draftCategory))
+                }
+              },
+              onCancel = { viewModel.navigateTo(Screen.Home) }
+            )
+          } else {
+            LaunchedEffect(Unit) {
+              viewModel.navigateTo(Screen.Home)
+            }
+          }
         }
 
         Screen.Auth -> {}
@@ -605,5 +762,30 @@ fun MainAppShell(
         )
       }
     )
+    if (showLogoutConfirmDialog) {
+      androidx.compose.material3.AlertDialog(
+        onDismissRequest = { showLogoutConfirmDialog = false },
+        title = { Text("Confirm Logout", fontWeight = FontWeight.Bold) },
+        text = { Text("Are you sure you want to log out? You will stay signed in unless you choose to log out.") },
+        confirmButton = {
+          androidx.compose.material3.Button(
+            onClick = {
+              showLogoutConfirmDialog = false
+              viewModel.signOut()
+            },
+            modifier = Modifier.testTag("confirm_logout_btn")
+          ) {
+            Text("Log Out")
+          }
+        },
+        dismissButton = {
+          androidx.compose.material3.TextButton(
+            onClick = { showLogoutConfirmDialog = false }
+          ) {
+            Text("Cancel")
+          }
+        }
+      )
+    }
   }
 }

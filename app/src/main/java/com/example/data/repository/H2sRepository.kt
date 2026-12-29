@@ -16,6 +16,7 @@ import com.example.data.model.UserSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.example.util.SecurityManager
 
@@ -103,18 +104,42 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
       testDao.insertAll(defaultEntities)
     }
 
+    // 2b. Ensure newly added RRB & Banking category and RRB Clerk Mains Mock Test 01 exist on existing installs
+    if (categoryDao.getCategoryById(com.example.data.local.RrbClerkMockData.CATEGORY_ID).first() == null) {
+      categoryDao.insertCategory(com.example.data.local.RrbClerkMockData.createCategoryEntity())
+    }
+    if (testDao.getTestById(com.example.data.local.RrbClerkMockData.TEST_ID).first() == null) {
+      testDao.insertTest(
+        MockTestEntity.fromDomain(com.example.data.local.RrbClerkMockData.createMockTest(), isCustom = false)
+      )
+    }
+
     // 3. Developer Master Account (Hemanand Hans) & Demo Student
-    val devUser = UserEntity(
-      name = "Hemanand Hans",
-      mobile = "8327777148",
-      district = "Kalahandi",
-      role = "developer",
-      password = SecurityManager.hashPassword("8327777148"),
-      isApproved = true,
-      isAdmin = true,
-      isCurrentSession = false
-    )
-    userDao.insertUser(devUser)
+    // IMPORTANT: Never overwrite isCurrentSession if the developer is already logged in!
+    val existingDev = userDao.getUserByMobile("8327777148")
+    if (existingDev == null) {
+      val devUser = UserEntity(
+        name = "Hemanand Hans",
+        mobile = "8327777148",
+        district = "Kalahandi",
+        role = "developer",
+        password = SecurityManager.hashPassword("8327777148"),
+        isApproved = true,
+        isAdmin = true,
+        isCurrentSession = false
+      )
+      userDao.insertUser(devUser)
+    } else if (!existingDev.isAdmin || existingDev.role != "developer") {
+      userDao.insertUser(
+        existingDev.copy(
+          name = "Hemanand Hans",
+          district = "Kalahandi",
+          role = "developer",
+          isApproved = true,
+          isAdmin = true
+        )
+      )
+    }
 
     val demoStudent = userDao.getUserByMobile("9861012345")
     if (demoStudent == null) {
@@ -272,6 +297,10 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
 
   fun getCurrentSession(): Flow<UserSession?> {
     return userDao.getCurrentSession().map { it?.toDomain() }
+  }
+
+  suspend fun getActiveSessionOnce(): UserSession? {
+    return userDao.getCurrentSession().first()?.toDomain()
   }
 
   suspend fun authenticateStudent(mobile: String, password: String): Result<UserSession> {

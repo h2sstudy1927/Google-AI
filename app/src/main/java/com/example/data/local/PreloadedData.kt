@@ -397,7 +397,10 @@ object PreloadedData {
           explanation = "Row order: _ P R _ S. R is in center (position 3). P is at 2. S is at 5. Position 4 can be occupied by either Q or T."
         )
       )
-    )
+    ),
+
+    // 7. RRB Clerk Mains — Current Affairs Mock Test 01 (100 MCQs, Jul–Nov 2026)
+    RrbClerkMockData.createMockTest()
   )
 
   val odishaDistricts = listOf(
@@ -493,6 +496,7 @@ object PreloadedData {
       displayOrder = 5,
       isActive = true,
       totalTestsCount = 1
-    )
+    ),
+    RrbClerkMockData.createCategoryEntity()
   )
 }

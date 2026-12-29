@@ -67,6 +67,7 @@ fun FolderDetailScreen(
     "OSSSC" -> "OSSSC Exams Folder (RI, ARI, Amin, PEO, JA)"
     "OUSSSC" -> "OUSSSC Exams Folder (State & University Cadre)"
     "TEACHING" -> "Teaching Exams Folder (OTET, OSSTET, RHT, JT)"
+    "BANKING" -> "RRB & Banking Exams Folder (Clerk Mains & PO)"
     else -> "Odisha State Competitive Exams Catalog"
   }
 
@@ -76,6 +77,7 @@ fun FolderDetailScreen(
     "OSSSC" -> "Revenue Inspector, Panchayat Executive Officer & District Cadre Tests (+1.00 / -0.25)"
     "OUSSSC" -> "University Junior Assistant & State Sub-Ordinate Services (+1.00 / -0.25)"
     "TEACHING" -> "Secondary & Elementary Teacher Recruitment & Pedagogy (+1.00 / -0.25)"
+    "BANKING" -> "IBPS RRB Clerk Mains Current Affairs (Jul–Nov 2026) & Banking Awareness (+1.00 / -0.25)"
     else -> "Official Odisha State Government recruitment mock series"
   }
 

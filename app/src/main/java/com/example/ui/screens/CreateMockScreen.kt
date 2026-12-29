@@ -70,7 +70,7 @@ fun CreateMockScreen(
   modifier: Modifier = Modifier
 ) {
   var catDropdownExpanded by remember { mutableStateOf(false) }
-  val categories = listOf("OPSC", "OSSC", "OSSSC", "OUSSSC", "TEACHING")
+  val categories = listOf("OPSC", "OSSC", "OSSSC", "OUSSSC", "TEACHING", "BANKING")
 
   LazyColumn(
     modifier = modifier

@@ -114,6 +114,12 @@ fun ExamDashboardScreen(
   onOpenAiMentor: () -> Unit,
   onShowToast: (String) -> Unit,
   modifier: Modifier = Modifier,
+  isDeveloperWindow: Boolean = false,
+  pendingApprovalsCount: Int = 0,
+  isLiveBroadcasting: Boolean = false,
+  onOpenCreateMock: (String) -> Unit = {},
+  onOpenApprovals: () -> Unit = {},
+  onOpenSecurityCenter: () -> Unit = {},
   onReviewAttempt: (() -> Unit)? = null,
   onOpenCommunity: (() -> Unit)? = null
 ) {
@@ -163,15 +169,33 @@ fun ExamDashboardScreen(
     contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
-    // 1. Candidate Greeting & Odisha Commission Header
-    item(key = "header_summary") {
-      DashboardGreetingCard(
-        currentUser = currentUser,
-        totalCategories = categories.size,
-        totalTests = tests.size,
-        totalAttempted = totalAttempted,
-        averageScore = averageScore
-      )
+    // 0. Exclusive Developer & Teaching Studio Command Panel (Developer Window Only)
+    if (isDeveloperWindow) {
+      item(key = "developer_studio_header") {
+        DeveloperStudioPanel(
+          currentUser = currentUser,
+          totalMocks = tests.size,
+          pendingApprovalsCount = pendingApprovalsCount,
+          isLiveBroadcasting = isLiveBroadcasting,
+          onAddMockTest = { onOpenCreateMock("ALL") },
+          onTakeLiveClass = onOpenLiveClass,
+          onOpenApprovals = onOpenApprovals,
+          onOpenSecurityCenter = onOpenSecurityCenter
+        )
+      }
+    }
+
+    // 1. Candidate Greeting & Odisha Commission Header (Student Window Primary Header / Developer Quick Stats)
+    if (!isDeveloperWindow) {
+      item(key = "header_summary") {
+        DashboardGreetingCard(
+          currentUser = currentUser,
+          totalCategories = categories.size,
+          totalTests = tests.size,
+          totalAttempted = totalAttempted,
+          averageScore = averageScore
+        )
+      }
     }
 
     // 2. Recent Performance Card (if candidate has attempted a test)
@@ -239,7 +263,8 @@ fun ExamDashboardScreen(
         "OSSC" to "OSSC CGL",
         "OSSSC" to "OSSSC RI/Amin",
         "OUSSSC" to "OUSSSC Cadre",
-        "TEACHING" to "Teaching/OTET"
+        "TEACHING" to "Teaching/OTET",
+        "BANKING" to "RRB / Banking"
       )
       LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -286,13 +311,17 @@ fun ExamDashboardScreen(
       ) {
         Column {
           Text(
-            text = "Official Exam Folders",
+            text = if (isDeveloperWindow) "Manage & Preview Exam Folders" else "Official Exam Folders",
             fontSize = 17.sp,
             fontWeight = FontWeight.Black,
             color = Slate900
           )
           Text(
-            text = "Sourced directly from offline Room storage with +1.00 / -0.25 grading",
+            text = if (isDeveloperWindow) {
+              "Add new mock tests to any Odisha board or attempt tests as candidate (+1.00 / -0.25)"
+            } else {
+              "Choose your target Odisha commission mock test (+1.00 / -0.25 negative marking)"
+            },
             fontSize = 11.sp,
             color = Slate500
           )
@@ -335,10 +364,12 @@ fun ExamDashboardScreen(
           category = category,
           tests = categoryTests,
           isExpanded = isExpanded,
+          isDeveloperWindow = isDeveloperWindow,
           onToggleExpand = {
             expandedFolderId = if (isExpanded) null else category.id
           },
           onOpenFolder = { onSelectCategory(category.id) },
+          onAddMockToFolder = { onOpenCreateMock(category.id) },
           onAttemptTest = onAttemptTest
         )
       }
@@ -347,7 +378,7 @@ fun ExamDashboardScreen(
     // 7. Quick Prep Tools (Odisha Aspirants Hub)
     item(key = "quick_tools_section") {
       Text(
-        text = "Odisha Aspirant Study Tools",
+        text = if (isDeveloperWindow) "Teaching & Aspirant Study Tools" else "Odisha Aspirant Study Tools",
         fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
         color = Slate900,
@@ -357,13 +388,17 @@ fun ExamDashboardScreen(
 
     item(key = "tool_whiteboard") {
       StudyToolBannerCard(
-        title = "Live Whiteboard Classroom",
-        subtitle = "Canvas-based problem solving with pen, highlighter & math shapes",
-        badge = "INTERACTIVE STUDIO",
+        title = if (isDeveloperWindow) "Take Live Class & Whiteboard Studio" else "Live Classroom",
+        subtitle = if (isDeveloperWindow) {
+          "Host live classes with interactive whiteboard, mic/cam studio & student doubts"
+        } else {
+          "Attend live lectures by Hemanand Hans • Low data (144p–1080p) • Live Q&A"
+        },
+        badge = if (isDeveloperWindow) "HOST BROADCAST STUDIO" else "LIVE LECTURES",
         iconEmoji = "🎥",
         badgeColor = Amber400,
         gradient = listOf(Color(0xFF3B0764), Color(0xFF9333EA)),
-        buttonText = "Open Whiteboard →",
+        buttonText = if (isDeveloperWindow) "Start Studio →" else "Join Live Class →",
         onClick = onOpenLiveClass,
         testTag = "dashboard_tool_whiteboard"
       )
@@ -488,7 +523,7 @@ fun DashboardGreetingCard(
           modifier = Modifier.weight(1f)
         )
         StatBadge(
-          title = "Room Mocks",
+          title = "Mock Tests",
           value = "$totalTests",
           emoji = "📝",
           modifier = Modifier.weight(1f)
@@ -626,7 +661,9 @@ fun DashboardFolderCard(
   onToggleExpand: () -> Unit,
   onOpenFolder: () -> Unit,
   onAttemptTest: (ExamTest) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  isDeveloperWindow: Boolean = false,
+  onAddMockToFolder: () -> Unit = {}
 ) {
   // Theme palette based on Category ID
   val (gradient, badgeColor, borderColor) = when (category.id.uppercase()) {
@@ -654,6 +691,11 @@ fun DashboardFolderCard(
       listOf(Color(0xFF881337), Color(0xFFE11D48), Color(0xFFBE123C)),
       Rose500.copy(alpha = 0.4f),
       Rose500.copy(alpha = 0.6f)
+    )
+    "BANKING" -> Triple(
+      listOf(Color(0xFF0C4A6E), Color(0xFF0B74B8), Color(0xFF1E3A8A)),
+      Amber400,
+      Cyan400.copy(alpha = 0.65f)
     )
     else -> Triple(
       listOf(Color(0xFF0F172A), Color(0xFF334155), Color(0xFF1E293B)),
@@ -711,7 +753,7 @@ fun DashboardFolderCard(
               .padding(horizontal = 8.dp, vertical = 3.dp)
           ) {
             Text(
-              text = "📝 ${tests.size} Mocks in Room",
+              text = "📝 ${tests.size} Mock Tests",
               color = Color.White,
               fontSize = 10.sp,
               fontWeight = FontWeight.Bold
@@ -811,20 +853,42 @@ fun DashboardFolderCard(
             )
           }
 
-          // Open Full Folder Button
-          Button(
-            onClick = onOpenFolder,
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("dashboard_open_folder_${category.id.lowercase()}")
+          // Right Action Buttons: Developer gets quick "+ Mock" alongside "Open Folder →"
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
           ) {
-            Text(
-              text = "Open Folder →",
-              color = Slate950,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Black
-            )
+            if (isDeveloperWindow) {
+              Button(
+                onClick = onAddMockToFolder,
+                colors = ButtonDefaults.buttonColors(containerColor = Amber400),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("dashboard_add_mock_${category.id.lowercase()}")
+              ) {
+                Text(
+                  text = "+ Mock",
+                  color = Slate950,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Black
+                )
+              }
+            }
+
+            Button(
+              onClick = onOpenFolder,
+              colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+              shape = RoundedCornerShape(12.dp),
+              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("dashboard_open_folder_${category.id.lowercase()}")
+            ) {
+              Text(
+                text = "Open Folder →",
+                color = Slate950,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black
+              )
+            }
           }
         }
 
@@ -847,7 +911,7 @@ fun DashboardFolderCard(
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Text(
-                  text = "No tests currently loaded in Room for ${category.title}.",
+                  text = "No mock tests available yet for ${category.title}.",
                   color = Color.White.copy(alpha = 0.8f),
                   fontSize = 12.sp,
                   modifier = Modifier.padding(12.dp),

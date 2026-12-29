@@ -94,8 +94,11 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   private val _currentScreen = MutableStateFlow<Screen>(Screen.Auth)
   val currentScreen: StateFlow<Screen> = _currentScreen.asStateFlow()
 
-  val currentUser: StateFlow<UserSession?> = repository.getCurrentSession()
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+  private val _isSessionReady = MutableStateFlow(false)
+  val isSessionReady: StateFlow<Boolean> = _isSessionReady.asStateFlow()
+
+  private val _currentUser = MutableStateFlow<UserSession?>(null)
+  val currentUser: StateFlow<UserSession?> = _currentUser.asStateFlow()
 
   private val _selectedCategory = MutableStateFlow("OPSC")
   val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
@@ -216,6 +219,33 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   private val _chatFilterDoubtsOnly = MutableStateFlow(false)
   val chatFilterDoubtsOnly: StateFlow<Boolean> = _chatFilterDoubtsOnly.asStateFlow()
 
+  // Developer / Faculty Live Class Taking Studio State
+  private var liveBroadcastTimerJob: Job? = null
+
+  private val _isLiveBroadcasting = MutableStateFlow(false)
+  val isLiveBroadcasting: StateFlow<Boolean> = _isLiveBroadcasting.asStateFlow()
+
+  private val _liveBroadcastSeconds = MutableStateFlow(0)
+  val liveBroadcastSeconds: StateFlow<Int> = _liveBroadcastSeconds.asStateFlow()
+
+  private val _liveClassTitle = MutableStateFlow("Odisha History, Geography & Byakarana Masterclass")
+  val liveClassTitle: StateFlow<String> = _liveClassTitle.asStateFlow()
+
+  private val _liveClassCategory = MutableStateFlow("OPSC")
+  val liveClassCategory: StateFlow<String> = _liveClassCategory.asStateFlow()
+
+  private val _isHostMicOn = MutableStateFlow(true)
+  val isHostMicOn: StateFlow<Boolean> = _isHostMicOn.asStateFlow()
+
+  private val _isHostCameraOn = MutableStateFlow(true)
+  val isHostCameraOn: StateFlow<Boolean> = _isHostCameraOn.asStateFlow()
+
+  private val _pinnedClassNotice = MutableStateFlow<String?>(null)
+  val pinnedClassNotice: StateFlow<String?> = _pinnedClassNotice.asStateFlow()
+
+  private val _isDeveloperPreviewAsStudent = MutableStateFlow(false)
+  val isDeveloperPreviewAsStudent: StateFlow<Boolean> = _isDeveloperPreviewAsStudent.asStateFlow()
+
   // AI Mentor Chat
   private val _aiChatMessages = MutableStateFlow<List<AiChatMessage>>(
     listOf(
@@ -280,13 +310,51 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   init {
     viewModelScope.launch {
       repository.initializeDatabaseIfEmpty()
-      // Enforce: No automatic login. Candidates and teachers must explicitly log in.
-      repository.signOut()
+      // Restore previously signed-in user session automatically; NEVER auto-logout.
+      // First-time users (or users who intentionally logged out) have no active session
+      // and stay on Screen.Auth until they explicitly sign up or log in.
+      var activeSession = repository.getActiveSessionOnce()
+      if (activeSession == null) {
+        val savedActiveMobile = authPrefs.getString("active_session_mobile", null)
+        if (!savedActiveMobile.isNullOrBlank()) {
+          activeSession = repository.signIn(savedActiveMobile)
+        }
+      }
+      _currentUser.value = activeSession
+      _currentScreen.value = if (activeSession != null) Screen.Home else Screen.Auth
+      _isSessionReady.value = true
+
+      repository.getCurrentSession().collect { session ->
+        _currentUser.value = session
+      }
     }
   }
 
+  fun hasFacultyAccess(user: UserSession? = currentUser.value): Boolean {
+    if (user == null) return false
+    return user.isAdmin ||
+      user.role.equals("developer", ignoreCase = true) ||
+      user.mobile == "8327777148" ||
+      (user.role.equals("teacher", ignoreCase = true) && user.isApproved)
+  }
+
   fun navigateTo(screen: Screen) {
+    if (screen is Screen.CreateMock && !hasFacultyAccess()) {
+      showToast("Student Portal: Only Developer / Faculty can add mock tests.")
+      return
+    }
     _currentScreen.value = screen
+  }
+
+  fun openCreateMockForCategory(category: String) {
+    if (!hasFacultyAccess()) {
+      showToast("Student Portal: Only Developer / Faculty can add mock tests.")
+      return
+    }
+    if (category != "ALL") {
+      _draftCategory.value = category
+    }
+    _currentScreen.value = Screen.CreateMock
   }
 
   fun openFolder(category: String) {
@@ -677,6 +745,7 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
   // Whiteboard drawing handlers
   fun startDrawing(point: WhiteboardPoint) {
+    if (!hasFacultyAccess() || _isDeveloperPreviewAsStudent.value) return
     val stroke = WhiteboardStroke(
       points = listOf(point),
       color = if (_currentTool.value == "eraser") Color(0xFF0F172A) else _currentStrokeColor.value,
@@ -691,36 +760,124 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun updateDrawing(point: WhiteboardPoint) {
+    if (!hasFacultyAccess() || _isDeveloperPreviewAsStudent.value) return
     val current = _activeStroke.value ?: return
     _activeStroke.value = current.copy(points = current.points + point)
   }
 
   fun finishDrawing() {
+    if (!hasFacultyAccess() || _isDeveloperPreviewAsStudent.value) return
     val stroke = _activeStroke.value ?: return
     _whiteboardStrokes.value = _whiteboardStrokes.value + stroke
     _activeStroke.value = null
   }
 
   fun setWhiteboardTool(tool: String) {
+    if (!hasFacultyAccess()) return
     _currentTool.value = tool
   }
 
   fun setWhiteboardColor(color: Color) {
+    if (!hasFacultyAccess()) return
     _currentStrokeColor.value = color
   }
 
   fun setWhiteboardSize(size: Float) {
+    if (!hasFacultyAccess()) return
     _currentStrokeWidth.value = size
   }
 
   fun clearWhiteboard() {
+    if (!hasFacultyAccess()) return
     _whiteboardStrokes.value = emptyList()
     _activeStroke.value = null
     showToast("Whiteboard cleared")
   }
 
   fun insertOdishaFactNote() {
-    showToast("Odisha Fact Note Inserted on Whiteboard")
+    if (!hasFacultyAccess()) return
+    _pinnedClassNotice.value = "Key Fact: Utkal Sammilani was founded in 1903 by Madhusudan Das in Cuttack."
+    showToast("Odisha Fact Note pinned to Live Class Board")
+  }
+
+  // Developer / Faculty Live Class Broadcast Controls
+  fun toggleLiveBroadcast() {
+    if (!hasFacultyAccess()) {
+      showToast("Only Developer / Faculty can host a live class.")
+      return
+    }
+    val starting = !_isLiveBroadcasting.value
+    _isLiveBroadcasting.value = starting
+    if (starting) {
+      _liveBroadcastSeconds.value = 0
+      _isStreamPaused.value = false
+      liveBroadcastTimerJob?.cancel()
+      liveBroadcastTimerJob = viewModelScope.launch {
+        while (_isLiveBroadcasting.value) {
+          delay(1000L)
+          _liveBroadcastSeconds.value += 1
+        }
+      }
+      val time = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+      repository.addChatMessage(
+        ClassChatMessage(
+          id = "msg_live_start_${System.currentTimeMillis()}",
+          senderName = "${currentUser.value?.name ?: "Hemanand Hans"} (Faculty • LIVE)",
+          senderRole = "faculty",
+          district = currentUser.value?.district ?: "Kalahandi",
+          message = "🔴 Live Class Started: ${_liveClassTitle.value} [${_liveClassCategory.value} Batch]. Welcome Odisha aspirants!",
+          isDoubt = false,
+          timeFormatted = time
+        )
+      )
+      showToast("🔴 You are now LIVE! Broadcasting '${_liveClassTitle.value}'.")
+    } else {
+      val elapsed = _liveBroadcastSeconds.value
+      liveBroadcastTimerJob?.cancel()
+      liveBroadcastTimerJob = null
+      val mins = elapsed / 60
+      val secs = elapsed % 60
+      showToast("⏹ Live Class ended (Duration: ${String.format(Locale.US, "%02d:%02d", mins, secs)}).")
+    }
+  }
+
+  fun updateLiveClassTopic(title: String, category: String) {
+    if (!hasFacultyAccess()) return
+    val cleanTitle = title.trim()
+    if (cleanTitle.isNotEmpty()) {
+      _liveClassTitle.value = cleanTitle
+    }
+    _liveClassCategory.value = category
+    showToast("Live Class updated: ${_liveClassCategory.value} • ${_liveClassTitle.value}")
+  }
+
+  fun toggleHostMic() {
+    if (!hasFacultyAccess()) return
+    _isHostMicOn.value = !_isHostMicOn.value
+    showToast(if (_isHostMicOn.value) "🎙️ Studio Microphone ON" else "🔇 Studio Microphone MUTED")
+  }
+
+  fun toggleHostCamera() {
+    if (!hasFacultyAccess()) return
+    _isHostCameraOn.value = !_isHostCameraOn.value
+    showToast(if (_isHostCameraOn.value) "📹 Faculty Camera PIP ON" else "📷 Faculty Camera PIP OFF")
+  }
+
+  fun pinLiveAnnouncement(notice: String) {
+    if (!hasFacultyAccess()) return
+    val clean = notice.trim()
+    _pinnedClassNotice.value = clean.ifBlank { null }
+    if (clean.isNotBlank()) {
+      showToast("📌 Announcement pinned for all students")
+    } else {
+      showToast("Pinned announcement cleared")
+    }
+  }
+
+  fun setDeveloperPreviewAsStudent(preview: Boolean) {
+    if (!hasFacultyAccess()) return
+    _isDeveloperPreviewAsStudent.value = preview
+    showToast(if (preview) "Previewing Student Live Class View" else "Returned to Developer Broadcast Studio")
   }
 
   fun setStreamResolution(res: String) {
@@ -744,20 +901,21 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
   fun sendLiveChatMessage(text: String, isDoubt: Boolean) {
     val user = currentUser.value
+    val isHostSender = hasFacultyAccess(user)
     val time = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
     val msg = ClassChatMessage(
       id = "msg_${System.currentTimeMillis()}",
-      senderName = user?.name ?: "Candidate",
-      senderRole = if (user?.role == "teacher") "faculty" else "candidate",
+      senderName = if (isHostSender) "${user?.name ?: "Hemanand Hans"} (Faculty)" else (user?.name ?: "Candidate"),
+      senderRole = if (isHostSender) "faculty" else "candidate",
       district = user?.district ?: "",
       message = text,
-      isDoubt = isDoubt,
+      isDoubt = if (isHostSender) false else isDoubt,
       timeFormatted = time
     )
     repository.addChatMessage(msg)
 
-    // Faculty auto-reply simulation
-    if (isDoubt) {
+    // Faculty auto-reply simulation only for student doubts
+    if (!isHostSender && isDoubt) {
       viewModelScope.launch {
         delay(1200)
         val facultyReply = ClassChatMessage(
@@ -924,6 +1082,8 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
       val res = repository.authenticateStudent(mobile, password)
       res.onSuccess { user ->
         SecurityManager.clearFailedLogins(getApplication(), mobile)
+        _currentUser.value = user
+        authPrefs.edit().putString("active_session_mobile", mobile).apply()
         if (remember) {
           authPrefs.edit()
             .putString("remembered_mobile", mobile)
@@ -963,7 +1123,9 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       val res = repository.registerStudent(name, mobile, district, role, password)
       res.onSuccess { user ->
+        _currentUser.value = user
         authPrefs.edit()
+          .putString("active_session_mobile", mobile)
           .putString("remembered_mobile", mobile)
           .putString("remembered_password", password)
           .apply()
@@ -1011,6 +1173,7 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
         val phoneSeed = (email.filter { it.isDigit() } + "9861000000").take(10)
         repository.register(name, phoneSeed, "Odisha", "student")
+        authPrefs.edit().putString("active_session_mobile", phoneSeed).apply()
 
         showToast("Signed in as $name with Google Cloud Sync!")
         onSuccess()
@@ -1023,12 +1186,29 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
   fun signOut() {
     viewModelScope.launch {
+      liveBroadcastTimerJob?.cancel()
+      liveBroadcastTimerJob = null
+      _isLiveBroadcasting.value = false
+      _isDeveloperPreviewAsStudent.value = false
+      rememberedMobile.value = ""
+      rememberedPassword.value = ""
+      authPrefs.edit()
+        .remove("active_session_mobile")
+        .remove("remembered_mobile")
+        .remove("remembered_password")
+        .apply()
       firebaseAuth.signOut()
       firebaseUser.value = null
       repository.signOut()
       _currentScreen.value = Screen.Auth
-      showToast("Signed out. Credentials remembered for 1-tap return.")
+      showToast("Signed out securely. Enter mobile number and password to log in again.")
     }
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    timerJob?.cancel()
+    liveBroadcastTimerJob?.cancel()
   }
 
   fun approveTeacherRequest(req: TeacherApprovalRequest) {

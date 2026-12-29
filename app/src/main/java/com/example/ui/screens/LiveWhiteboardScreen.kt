@@ -90,6 +90,14 @@ import com.example.ui.theme.Slate950
 @Composable
 fun LiveWhiteboardScreen(
   isTeacher: Boolean,
+  isLiveBroadcasting: Boolean,
+  liveBroadcastSeconds: Int,
+  liveClassTitle: String,
+  liveClassCategory: String,
+  isHostMicOn: Boolean,
+  isHostCameraOn: Boolean,
+  pinnedClassNotice: String?,
+  isPreviewAsStudent: Boolean,
   whiteboardStrokes: List<WhiteboardStroke>,
   activeStroke: WhiteboardStroke?,
   currentTool: String,
@@ -100,6 +108,12 @@ fun LiveWhiteboardScreen(
   handRaised: Boolean,
   chatMessages: List<ClassChatMessage>,
   chatFilterDoubtsOnly: Boolean,
+  onToggleLiveBroadcast: () -> Unit,
+  onUpdateLiveTopic: (String, String) -> Unit,
+  onToggleHostMic: () -> Unit,
+  onToggleHostCamera: () -> Unit,
+  onPinAnnouncement: (String) -> Unit,
+  onSetPreviewAsStudent: (Boolean) -> Unit,
   onStartDrawing: (WhiteboardPoint) -> Unit,
   onUpdateDrawing: (WhiteboardPoint) -> Unit,
   onFinishDrawing: () -> Unit,
@@ -117,10 +131,21 @@ fun LiveWhiteboardScreen(
   onShowToast: (String) -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val isHostActive = isTeacher && !isPreviewAsStudent
   var chatInputText by remember { mutableStateOf("") }
   var isDoubtChecked by remember { mutableStateOf(false) }
   var resDropdownExpanded by remember { mutableStateOf(false) }
+  var topicDraft by remember(liveClassTitle) { mutableStateOf(liveClassTitle) }
+  var categoryDraft by remember(liveClassCategory) { mutableStateOf(liveClassCategory) }
+  var pinDraft by remember { mutableStateOf("") }
   val resolutions = listOf("1080p Full HD", "720p HD", "480p Standard", "360p Data Saver", "240p Low", "144p Ultra Saver")
+  val examBoards = listOf("OPSC", "OSSC", "OSSSC", "OUSSSC", "TEACHING")
+
+  val formattedDuration = remember(liveBroadcastSeconds) {
+    val mins = liveBroadcastSeconds / 60
+    val secs = liveBroadcastSeconds % 60
+    String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+  }
 
   val listState = rememberLazyListState()
   LaunchedEffect(chatMessages.size) {
@@ -165,13 +190,13 @@ fun LiveWhiteboardScreen(
 
             Column {
               Text(
-                text = "Odisha Live Classroom",
+                text = if (isHostActive) "Live Class Taking Studio" else "Odisha Live Classroom",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = Slate900
               )
               Text(
-                text = "Live Whiteboard • Low Data (144p-1080p)",
+                text = if (isHostActive) "Host Broadcast • Whiteboard • Mic/Cam Controls" else "Student Viewer • Low Data (144p-1080p)",
                 fontSize = 11.sp,
                 color = Slate500
               )
@@ -219,6 +244,277 @@ fun LiveWhiteboardScreen(
       }
     }
 
+    // Developer / Faculty Host Broadcast Control Deck (Exclusive to Developer/Faculty Window)
+    if (isTeacher) {
+      item(key = "host_broadcast_deck") {
+        Card(
+          modifier = Modifier
+            .fillMaxWidth()
+            .border(1.5.dp, Amber400.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .testTag("host_broadcast_deck"),
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = Color(0xFF140B2D)),
+          elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(Amber400)
+                  .padding(horizontal = 8.dp, vertical = 3.dp)
+              ) {
+                Text(
+                  text = "👑 HOST LIVE CLASS STUDIO",
+                  color = Slate950,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Black
+                )
+              }
+
+              // Toggle Student Preview vs Host Studio
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(Color.White.copy(alpha = 0.12f))
+                  .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                  .clickable { onSetPreviewAsStudent(!isPreviewAsStudent) }
+                  .padding(horizontal = 10.dp, vertical = 5.dp)
+                  .testTag("toggle_studio_preview_btn")
+              ) {
+                Text(
+                  text = if (isPreviewAsStudent) "👨‍🏫 Return to Host Studio" else "🎒 Preview Student View",
+                  color = Color.White,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+            }
+
+            if (!isPreviewAsStudent) {
+              // Go Live / End Live Broadcast Action Button + Mic & Cam Toggles
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Button(
+                  onClick = onToggleLiveBroadcast,
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isLiveBroadcasting) Rose600 else Emerald700
+                  ),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier
+                    .weight(1.6f)
+                    .height(48.dp)
+                    .testTag("host_toggle_broadcast_btn")
+                ) {
+                  Text(
+                    text = if (isLiveBroadcasting) "⏹ End Live ($formattedDuration)" else "🔴 Start Live Class",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White
+                  )
+                }
+
+                Box(
+                  modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isHostMicOn) Purple800 else Rose600.copy(alpha = 0.35f))
+                    .border(1.dp, if (isHostMicOn) Purple200.copy(alpha = 0.4f) else Rose500, RoundedCornerShape(12.dp))
+                    .clickable { onToggleHostMic() }
+                    .padding(horizontal = 10.dp)
+                    .testTag("host_toggle_mic_btn"),
+                  contentAlignment = Alignment.Center
+                ) {
+                  Text(
+                    text = if (isHostMicOn) "🎙️ Mic" else "🔇 Muted",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+
+                Box(
+                  modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isHostCameraOn) Purple800 else Slate800)
+                    .border(1.dp, if (isHostCameraOn) Purple200.copy(alpha = 0.4f) else Slate600, RoundedCornerShape(12.dp))
+                    .clickable { onToggleHostCamera() }
+                    .padding(horizontal = 10.dp)
+                    .testTag("host_toggle_cam_btn"),
+                  contentAlignment = Alignment.Center
+                ) {
+                  Text(
+                    text = if (isHostCameraOn) "📹 Cam" else "📷 Off",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+
+              // Session Title & Target Exam Board Selector
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                OutlinedTextField(
+                  value = topicDraft,
+                  onValueChange = { topicDraft = it },
+                  placeholder = { Text("Enter Live Class Topic...", fontSize = 11.sp, color = Slate400) },
+                  singleLine = true,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("host_topic_input"),
+                  shape = RoundedCornerShape(10.dp),
+                  colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Amber400,
+                    unfocusedBorderColor = Slate600,
+                    focusedContainerColor = Slate900,
+                    unfocusedContainerColor = Slate900
+                  )
+                )
+
+                Button(
+                  onClick = { onUpdateLiveTopic(topicDraft, categoryDraft) },
+                  colors = ButtonDefaults.buttonColors(containerColor = Amber400),
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier
+                    .height(48.dp)
+                    .testTag("host_update_topic_btn")
+                ) {
+                  Text("Set", color = Slate950, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                }
+              }
+
+              // Exam Board Selector Chips
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                examBoards.forEach { board ->
+                  val selected = categoryDraft == board
+                  Box(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(8.dp))
+                      .background(if (selected) Amber400 else Slate800)
+                      .clickable {
+                        categoryDraft = board
+                        onUpdateLiveTopic(topicDraft, board)
+                      }
+                      .padding(horizontal = 8.dp, vertical = 5.dp)
+                      .testTag("host_board_$board")
+                  ) {
+                    Text(
+                      text = board,
+                      color = if (selected) Slate950 else Color.White,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold
+                    )
+                  }
+                }
+              }
+
+              // Pin Live Announcement Row
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                OutlinedTextField(
+                  value = pinDraft,
+                  onValueChange = { pinDraft = it },
+                  placeholder = { Text("Pin notice or exam tip for students...", fontSize = 11.sp, color = Slate400) },
+                  singleLine = true,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("host_pin_input"),
+                  shape = RoundedCornerShape(10.dp),
+                  colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Purple200,
+                    unfocusedBorderColor = Slate600,
+                    focusedContainerColor = Slate900,
+                    unfocusedContainerColor = Slate900
+                  )
+                )
+
+                Button(
+                  onClick = {
+                    onPinAnnouncement(pinDraft)
+                    pinDraft = ""
+                  },
+                  colors = ButtonDefaults.buttonColors(containerColor = Purple700),
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier
+                    .height(48.dp)
+                    .testTag("host_pin_notice_btn")
+                ) {
+                  Text("📌 Pin", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Pinned Announcement Banner (Visible to both Host and Students when pinned)
+    if (!pinnedClassNotice.isNullOrBlank()) {
+      item(key = "pinned_notice_banner") {
+        Card(
+          modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Amber400, RoundedCornerShape(14.dp)),
+          shape = RoundedCornerShape(14.dp),
+          colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB))
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "📌 Faculty Notice: $pinnedClassNotice",
+              color = Color(0xFF78350F),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.weight(1f)
+            )
+            if (isHostActive) {
+              Text(
+                text = "✕",
+                color = Rose600,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier
+                  .clickable { onPinAnnouncement("") }
+                  .padding(start = 8.dp)
+              )
+            }
+          }
+        }
+      }
+    }
+
     // Whiteboard Controls Card (if Teacher or Viewer Tools)
     item {
       Card(
@@ -241,11 +537,11 @@ fun LiveWhiteboardScreen(
               Box(
                 modifier = Modifier
                   .clip(RoundedCornerShape(100.dp))
-                  .background(Rose600)
+                  .background(if (isLiveBroadcasting) Rose600 else Slate700)
                   .padding(horizontal = 8.dp, vertical = 3.dp)
               ) {
                 Text(
-                  text = "● LIVE NOW",
+                  text = if (isLiveBroadcasting) "● LIVE $formattedDuration" else "● LIVE READY",
                   color = Color.White,
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Black
@@ -255,7 +551,7 @@ fun LiveWhiteboardScreen(
               Spacer(modifier = Modifier.width(8.dp))
 
               Text(
-                text = "Odisha History, Geography & Byakarana",
+                text = "[$liveClassCategory] $liveClassTitle",
                 color = Purple200,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -264,8 +560,8 @@ fun LiveWhiteboardScreen(
             }
           }
 
-          // Teacher Toolbar
-          if (isTeacher) {
+          // Teacher / Developer Whiteboard Toolbar (Strictly Hidden from Students)
+          if (isHostActive) {
             Column(
               modifier = Modifier
                 .fillMaxWidth()
@@ -363,29 +659,35 @@ fun LiveWhiteboardScreen(
             }
           }
 
-          // Interactive Touch Whiteboard Canvas
+          // Interactive Touch Whiteboard Canvas (Drawable ONLY for Developer/Faculty Host; Read-Only for Students)
           Box(
             modifier = Modifier
               .fillMaxWidth()
               .aspectRatio(16f / 10f)
               .background(Slate950)
-              .pointerInput(Unit) {
-                detectDragGestures(
-                  onDragStart = { offset ->
-                    onStartDrawing(WhiteboardPoint(offset.x, offset.y))
-                  },
-                  onDrag = { change, _ ->
-                    change.consume()
-                    onUpdateDrawing(WhiteboardPoint(change.position.x, change.position.y))
-                  },
-                  onDragEnd = {
-                    onFinishDrawing()
-                  },
-                  onDragCancel = {
-                    onFinishDrawing()
+              .then(
+                if (isHostActive) {
+                  Modifier.pointerInput(isHostActive) {
+                    detectDragGestures(
+                      onDragStart = { offset ->
+                        onStartDrawing(WhiteboardPoint(offset.x, offset.y))
+                      },
+                      onDrag = { change, _ ->
+                        change.consume()
+                        onUpdateDrawing(WhiteboardPoint(change.position.x, change.position.y))
+                      },
+                      onDragEnd = {
+                        onFinishDrawing()
+                      },
+                      onDragCancel = {
+                        onFinishDrawing()
+                      }
+                    )
                   }
-                )
-              }
+                } else {
+                  Modifier
+                }
+              )
               .testTag("whiteboard_canvas")
           ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -433,29 +735,35 @@ fun LiveWhiteboardScreen(
               Text("• 1 April 1936 : Formation of Odisha Province (Utkal Divas)", color = Color(0xFFCBD5E1), fontSize = 10.sp)
             }
 
-            // Floating Faculty PIP Badge
-            Box(
-              modifier = Modifier
-                .padding(8.dp)
-                .align(Alignment.BottomEnd)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Slate950.copy(alpha = 0.9f))
-                .border(1.5.dp, Amber400, RoundedCornerShape(12.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-              Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Box(
-                    modifier = Modifier
-                      .size(6.dp)
-                      .clip(CircleShape)
-                      .background(Emerald400)
+            // Floating Faculty PIP Badge (respects Host Camera & Mic toggles)
+            if (isHostCameraOn) {
+              Box(
+                modifier = Modifier
+                  .padding(8.dp)
+                  .align(Alignment.BottomEnd)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(Slate950.copy(alpha = 0.9f))
+                  .border(1.5.dp, Amber400, RoundedCornerShape(12.dp))
+                  .padding(horizontal = 8.dp, vertical = 6.dp)
+              ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                      modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (isLiveBroadcasting) Rose500 else Emerald400)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Hemanand Hans", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                  }
+                  Text("👨‍🏫 $liveClassCategory Faculty", color = Amber400, fontSize = 8.sp)
+                  Text(
+                    text = if (isHostMicOn) "HD Mic On 🎙️" else "Mic Muted 🔇",
+                    color = if (isHostMicOn) Slate400 else Rose500,
+                    fontSize = 7.sp
                   )
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text("Hemanand Hans", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("👨‍🏫 OPSC/OSSC Faculty", color = Amber400, fontSize = 8.sp)
-                Text("HD Mic On 🎙️", color = Slate400, fontSize = 7.sp)
               }
             }
 
@@ -721,23 +1029,25 @@ fun LiveWhiteboardScreen(
               .background(Color(0xFFF8FAFC))
               .padding(10.dp)
           ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(bottom = 6.dp)
-            ) {
-              Checkbox(
-                checked = isDoubtChecked,
-                onCheckedChange = { isDoubtChecked = it },
-                colors = CheckboxDefaults.colors(checkedColor = Purple700),
-                modifier = Modifier.size(24.dp)
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = "Mark as Important Doubt",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Slate700
-              )
+            if (!isHostActive) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 6.dp)
+              ) {
+                Checkbox(
+                  checked = isDoubtChecked,
+                  onCheckedChange = { isDoubtChecked = it },
+                  colors = CheckboxDefaults.colors(checkedColor = Purple700),
+                  modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Mark as Important Doubt",
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Slate700
+                )
+              }
             }
 
             Row(
@@ -748,11 +1058,16 @@ fun LiveWhiteboardScreen(
               OutlinedTextField(
                 value = chatInputText,
                 onValueChange = { chatInputText = it },
-                placeholder = { Text("Ask Prof. Mohapatra a question...", fontSize = 11.sp) },
+                placeholder = {
+                  Text(
+                    text = if (isHostActive) "Broadcast reply to students..." else "Ask Hemanand Hans a doubt...",
+                    fontSize = 11.sp
+                  )
+                },
                 singleLine = true,
                 modifier = Modifier
                   .weight(1f)
-                  .height(44.dp)
+                  .height(48.dp)
                   .testTag("chat_input_text"),
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
