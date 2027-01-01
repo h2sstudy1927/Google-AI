@@ -56,6 +56,7 @@ fun DeveloperStudioPanel(
   onOpenSecurityCenter: () -> Unit,
   pendingOrdersCount: Int = 0,
   onOpenCourseManager: () -> Unit = {},
+  onOpenPaymentSettings: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   Card(
@@ -250,63 +251,89 @@ fun DeveloperStudioPanel(
           }
         }
 
-        // Courses, Fees, Discounts & UPI Payment Approvals Banner
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-              Brush.horizontalGradient(
-                colors = listOf(Color(0xFF064E3B), Color(0xFF047857))
-              )
-            )
-            .border(1.dp, Emerald400.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-            .clickable { onOpenCourseManager() }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .testTag("developer_course_manager_btn")
+        // Courses, Fees, Discounts & Payment Settings Strip
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+          Box(
+            modifier = Modifier
+              .weight(1.15f)
+              .heightIn(min = 56.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.horizontalGradient(
+                  colors = listOf(Color(0xFF064E3B), Color(0xFF047857))
+                )
+              )
+              .border(1.dp, Emerald400.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+              .clickable { onOpenCourseManager() }
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+              .testTag("developer_course_manager_btn")
           ) {
             Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.weight(1f)
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              Text("💳", fontSize = 20.sp)
-              Column {
+              Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Courses, Fees & Payments",
+                  text = "💳 Courses & Orders",
                   color = Color.White,
-                  fontSize = 13.5.sp,
-                  fontWeight = FontWeight.Black
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Black,
+                  maxLines = 1
                 )
                 Text(
-                  text = "Set exam prices, discounts, coupons, UPI ID & approve orders",
+                  text = "Fees, discounts & coupons",
                   color = Color(0xFFD1FAE5),
-                  fontSize = 10.sp
+                  fontSize = 9.5.sp,
+                  maxLines = 1
                 )
+              }
+              if (pendingOrdersCount > 0) {
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(Amber400)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                  Text(
+                    text = "$pendingOrdersCount",
+                    color = Slate950,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Black
+                  )
+                }
               }
             }
-            if (pendingOrdersCount > 0) {
-              Box(
-                modifier = Modifier
-                  .clip(RoundedCornerShape(100.dp))
-                  .background(Amber400)
-                  .padding(horizontal = 8.dp, vertical = 4.dp)
-              ) {
-                Text(
-                  text = "$pendingOrdersCount NEW",
-                  color = Slate950,
-                  fontSize = 9.5.sp,
-                  fontWeight = FontWeight.Black
-                )
-              }
-            } else {
-              Text("Manage →", color = Amber400, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          }
+
+          Box(
+            modifier = Modifier
+              .weight(0.95f)
+              .heightIn(min = 56.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(Color(0xFF0F2942))
+              .border(1.dp, Amber400.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+              .clickable { onOpenPaymentSettings() }
+              .padding(horizontal = 10.dp, vertical = 10.dp)
+              .testTag("developer_payment_settings_btn")
+          ) {
+            Column(verticalArrangement = Arrangement.Center) {
+              Text(
+                text = "⚙️ Payment Settings",
+                color = Amber400,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1
+              )
+              Text(
+                text = "Set UPI ID & rules",
+                color = Color(0xFFBAE6FD),
+                fontSize = 9.5.sp,
+                maxLines = 1
+              )
             }
           }
         }

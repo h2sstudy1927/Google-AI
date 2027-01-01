@@ -1631,16 +1631,20 @@
       onSavePaymentSettings,
       onReviewOrder,
       onBack,
-      showToast
+      showToast,
+      initialTab = 'courses'
     }) {
-      const [tab, setTab] = useState('courses'); // 'courses' | 'orders' | 'upi'
+      const [tab, setTab] = useState(initialTab); // 'courses' | 'orders' | 'upi'
+      useEffect(() => {
+        if (initialTab) setTab(initialTab);
+      }, [initialTab]);
       const [orderFilter, setOrderFilter] = useState('ALL');
       const [editingCourse, setEditingCourse] = useState(null); // null or course object
       const [reviewTarget, setReviewTarget] = useState(null); // { order, approve }
       const [reviewNote, setReviewNote] = useState('');
       const [deleteTarget, setDeleteTarget] = useState(null);
 
-      // UPI Setup local form state
+      // Payment Settings (UPI) local form state
       const [upiId, setUpiId] = useState(paymentSettings?.upiId || '');
       const [payeeName, setPayeeName] = useState(paymentSettings?.payeeName || 'H2S STUDY');
       const [supportContact, setSupportContact] = useState(paymentSettings?.supportContact || '');
@@ -1760,9 +1764,9 @@
           {/* Empty UPI Warning */}
           {!paymentSettings?.upiId && (
             <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span><strong>Action needed:</strong> Add your real UPI ID in <strong>UPI Setup</strong> so students can pay and submit UTR numbers.</span>
+              <span><strong>Action needed:</strong> Add your real UPI ID in <strong>Payment Settings</strong> so students can pay and submit UTR numbers.</span>
               <button type="button" onClick={() => setTab('upi')} className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0 self-start sm:self-center">
-                Open UPI Setup
+                Open Payment Settings
               </button>
             </div>
           )}
@@ -1772,7 +1776,7 @@
             {[
               { id: 'courses', label: `Courses (${courses.length})` },
               { id: 'orders', label: `Orders${pendingCount > 0 ? ` (${pendingCount} Pending)` : ''}` },
-              { id: 'upi', label: 'UPI Setup' }
+              { id: 'upi', label: 'Payment Settings' }
             ].map(t => (
               <button
                 key={t.id}
@@ -2631,7 +2635,7 @@
                     </div>
                   ) : (
                     <div className="rounded-xl bg-amber-50 border border-amber-300 p-3.5 text-amber-900 font-medium">
-                      UPI ID has not been configured by the Developer yet. Please ask faculty to add their UPI ID in Developer Studio → UPI Setup before making payment.
+                      UPI ID has not been configured by the Developer yet. Please ask faculty to add their UPI ID in Developer Studio → Payment Settings before making payment.
                     </div>
                   )}
 
@@ -2738,6 +2742,7 @@
       const [view, setView] = useState('home'); // 'home' | 'folder' | 'exam' | 'scorecard' | 'live' | 'create' | 'history' | 'courses' | 'course-manager'
       const [selectedCategory, setSelectedCategory] = useState('BANKING');
       const [courseInitialCategory, setCourseInitialCategory] = useState('ALL');
+      const [paymentManagerTab, setPaymentManagerTab] = useState('courses');
       const [activeTest, setActiveTest] = useState(null);
       const [lastAttempt, setLastAttempt] = useState(null);
       const [search, setSearch] = useState('');
@@ -3104,8 +3109,8 @@
                 {isDev && (
                   <>
                     <button type="button" onClick={() => setView('create')} className={`px-3.5 py-2 rounded-xl transition ${view === 'create' ? 'bg-amber-400 text-slate-950' : 'bg-amber-400/20 text-amber-300 hover:bg-amber-400/30'}`}>+ Add Mock</button>
-                    <button type="button" onClick={() => setView('course-manager')} className={`px-3.5 py-2 rounded-xl transition inline-flex items-center gap-1.5 ${view === 'course-manager' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-400/20 text-emerald-300 hover:bg-emerald-400/30'}`}>
-                      <span>Payments</span>
+                    <button type="button" onClick={() => { setPaymentManagerTab('upi'); setView('course-manager'); }} className={`px-3.5 py-2 rounded-xl transition inline-flex items-center gap-1.5 ${view === 'course-manager' ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-400/20 text-emerald-300 hover:bg-emerald-400/30'}`}>
+                      <span>Payment Settings</span>
                       {pendingOrdersCount > 0 && (
                         <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black">{pendingOrdersCount}</span>
                       )}
@@ -3141,12 +3146,13 @@
                       <p className="text-xs sm:text-sm text-purple-200 mt-1">{currentUser.district}, Odisha • Manage mocks, publish tests &amp; take live classes ({mockCatalog.length} active mocks).</p>
                     </div>
                     <div className="flex flex-wrap gap-2.5">
-                      <button type="button" onClick={() => setView('course-manager')} className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold shadow inline-flex items-center gap-1.5">
-                        <span>💳 Courses &amp; Payments</span>
+                      <button type="button" onClick={() => { setPaymentManagerTab('courses'); setView('course-manager'); }} className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold shadow inline-flex items-center gap-1.5">
+                        <span>💳 Courses &amp; Orders</span>
                         {pendingOrdersCount > 0 && (
                           <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">{pendingOrdersCount}</span>
                         )}
                       </button>
+                      <button type="button" onClick={() => { setPaymentManagerTab('upi'); setView('course-manager'); }} className="px-4 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-extrabold shadow">⚙️ Payment Settings</button>
                       <button type="button" onClick={() => setView('create')} className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow">+ Add Mock Test</button>
                       <button type="button" onClick={() => setView('live')} className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold">🎥 Take Live Class</button>
                     </div>
@@ -3345,6 +3351,7 @@
                 courses={courses}
                 orders={orders}
                 paymentSettings={paymentSettings}
+                initialTab={paymentManagerTab}
                 onSaveCourse={handleSaveCourse}
                 onDeleteCourse={handleDeleteCourse}
                 onSavePaymentSettings={handleSavePaymentSettings}
@@ -3388,7 +3395,7 @@
               { id: 'home', icon: '🏠', label: 'Home' },
               { id: 'folder', icon: '📝', label: 'Mocks', action: () => { setSelectedCategory('BANKING'); setView('folder'); } },
               isDev
-                ? { id: 'course-manager', icon: '💳', label: 'Fees', badge: pendingOrdersCount }
+                ? { id: 'course-manager', icon: '💳', label: 'Payments', badge: pendingOrdersCount, action: () => { setPaymentManagerTab('upi'); setView('course-manager'); } }
                 : { id: 'courses', icon: '🎓', label: 'Courses', action: () => openCourseStore('ALL') },
               { id: 'live', icon: '🎥', label: isDev ? 'Live' : 'Live' },
               { id: 'history', icon: '📊', label: 'History' }

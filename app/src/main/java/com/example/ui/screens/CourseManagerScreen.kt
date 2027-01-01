@@ -39,6 +39,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,13 +88,17 @@ fun CourseManagerScreen(
   courseViewModel: CoursePaymentViewModel,
   onBack: () -> Unit,
   onShowToast: (String) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  initialTab: Int = 0
 ) {
   val courses by courseViewModel.allCourses.collectAsStateWithLifecycle()
   val orders by courseViewModel.allOrders.collectAsStateWithLifecycle()
   val settings by courseViewModel.paymentSettings.collectAsStateWithLifecycle()
 
-  var activeTab by remember { mutableIntStateOf(0) } // 0=Courses, 1=Orders, 2=UPI Settings
+  var activeTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) } // 0=Courses, 1=Orders, 2=Payment Settings
+  LaunchedEffect(initialTab) {
+    activeTab = initialTab.coerceIn(0, 2)
+  }
   var editingCourse by remember { mutableStateOf<CourseEntity?>(null) }
   var isCreatingNew by remember { mutableStateOf(false) }
   var orderToReview by remember { mutableStateOf<Pair<CourseOrderEntity, Boolean>?>(null) }
@@ -125,10 +130,12 @@ fun CourseManagerScreen(
           Text("← Studio", color = Purple200, fontWeight = FontWeight.Bold)
         }
         Text(
-          text = "Courses & Payments",
+          text = "Payment Settings & Courses",
           color = Amber400,
-          fontSize = 16.sp,
-          fontWeight = FontWeight.Black
+          fontSize = 15.sp,
+          fontWeight = FontWeight.Black,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
         Box(
           modifier = Modifier
@@ -178,7 +185,7 @@ fun CourseManagerScreen(
       Tab(
         selected = activeTab == 2,
         onClick = { activeTab = 2 },
-        text = { Text("UPI Setup", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+        text = { Text("Payment Settings", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
         modifier = Modifier.testTag("dev_tab_upi")
       )
     }
@@ -236,14 +243,14 @@ fun CourseManagerScreen(
                   horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                   Text(
-                    text = "Set your UPI ID in 'UPI Setup' so students can pay directly to your account.",
+                    text = "Set your UPI ID in 'Payment Settings' so students can pay directly to your account.",
                     fontSize = 11.5.sp,
                     color = Amber700,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                   )
                   Spacer(modifier = Modifier.width(8.dp))
-                  Text("Setup →", fontSize = 11.5.sp, color = Purple900, fontWeight = FontWeight.Black)
+                  Text("Open →", fontSize = 11.5.sp, color = Purple900, fontWeight = FontWeight.Black)
                 }
               }
             }

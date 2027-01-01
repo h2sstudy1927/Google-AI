@@ -294,6 +294,11 @@ fun MainAppShell(
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (isDeveloperWindow) Color(0xFF451A03) else Purple950.copy(alpha = 0.7f))
                 .border(1.dp, if (isDeveloperWindow) Amber400 else Purple700, RoundedCornerShape(10.dp))
+                .clickable {
+                  if (!isDeveloperWindow) {
+                    viewModel.showToast("Student: ${currentUser?.name} • District: ${currentUser?.district}")
+                  }
+                }
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag(if (isDeveloperWindow) "developer_window_badge" else "student_window_badge")
             ) {
@@ -349,6 +354,8 @@ fun MainAppShell(
           Screen.AiMentor -> "ai"
           Screen.CreateMock -> "create_mock"
           Screen.PdfAiCreator -> "pdf_ai"
+          is Screen.CourseManager -> "payments"
+          is Screen.CourseStore -> "courses"
           else -> "home"
         }
 
@@ -402,19 +409,6 @@ fun MainAppShell(
             )
 
             NavigationBarItem(
-              selected = activeBottomTab == "mocks",
-              onClick = { viewModel.openFolder("ALL") },
-              icon = { Text("📚", fontSize = 18.sp) },
-              label = { Text("Mocks", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-              colors = NavigationBarItemDefaults.colors(
-                indicatorColor = Amber400.copy(alpha = 0.25f),
-                selectedTextColor = Amber400,
-                unselectedTextColor = Purple200
-              ),
-              modifier = Modifier.testTag("nav_item_mocks")
-            )
-
-            NavigationBarItem(
               selected = activeBottomTab == "pdf_ai",
               onClick = { viewModel.navigateTo(Screen.PdfAiCreator) },
               icon = { Text("📄", fontSize = 18.sp) },
@@ -425,6 +419,31 @@ fun MainAppShell(
                 unselectedTextColor = Purple200
               ),
               modifier = Modifier.testTag("nav_item_pdf_ai")
+            )
+
+            NavigationBarItem(
+              selected = activeBottomTab == "payments",
+              onClick = { viewModel.navigateTo(Screen.CourseManager(initialTab = 0)) },
+              icon = {
+                BadgedBox(
+                  badge = {
+                    if (pendingOrdersCount > 0) {
+                      Badge(containerColor = Rose500) {
+                        Text("$pendingOrdersCount", color = Color.White, fontSize = 9.sp)
+                      }
+                    }
+                  }
+                ) {
+                  Text("💳", fontSize = 18.sp)
+                }
+              },
+              label = { Text("Payments", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Amber400.copy(alpha = 0.25f),
+                selectedTextColor = Amber400,
+                unselectedTextColor = Purple200
+              ),
+              modifier = Modifier.testTag("nav_item_payments")
             )
           }
         } else {
@@ -490,17 +509,16 @@ fun MainAppShell(
             )
 
             NavigationBarItem(
-              selected = false,
-              onClick = {
-                viewModel.showToast("Student: ${currentUser?.name} • District: ${currentUser?.district}")
-              },
-              icon = { Text("👤", fontSize = 18.sp) },
-              label = { Text("Profile", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              selected = activeBottomTab == "courses",
+              onClick = { viewModel.navigateTo(Screen.CourseStore("ALL")) },
+              icon = { Text("💳", fontSize = 18.sp) },
+              label = { Text("Courses", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
               colors = NavigationBarItemDefaults.colors(
+                indicatorColor = Purple200.copy(alpha = 0.5f),
                 selectedTextColor = Purple900,
                 unselectedTextColor = Slate400
               ),
-              modifier = Modifier.testTag("nav_item_profile")
+              modifier = Modifier.testTag("nav_item_courses")
             )
           }
         }
@@ -537,7 +555,8 @@ fun MainAppShell(
             onOpenPdfAiCreator = { viewModel.navigateTo(Screen.PdfAiCreator) },
             pendingOrdersCount = pendingOrdersCount,
             onOpenCourseStore = { cat -> viewModel.navigateTo(Screen.CourseStore(cat)) },
-            onOpenCourseManager = { viewModel.navigateTo(Screen.CourseManager) }
+            onOpenCourseManager = { viewModel.navigateTo(Screen.CourseManager(initialTab = 0)) },
+            onOpenPaymentSettings = { viewModel.navigateTo(Screen.CourseManager(initialTab = 2)) }
           )
         }
 
@@ -724,11 +743,12 @@ fun MainAppShell(
           }
         }
 
-        Screen.CourseManager -> {
+        is Screen.CourseManager -> {
           if (isDeveloperWindow) {
             CourseManagerScreen(
               categories = examCategories,
               courseViewModel = coursePaymentViewModel,
+              initialTab = screen.initialTab,
               onBack = { viewModel.navigateTo(Screen.Home) },
               onShowToast = { msg -> viewModel.showToast(msg) }
             )

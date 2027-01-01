@@ -56,7 +56,7 @@ sealed interface Screen {
   data object CreateMock : Screen
   data object PdfAiCreator : Screen
   data class CourseStore(val initialCategory: String = "ALL") : Screen
-  data object CourseManager : Screen
+  data class CourseManager(val initialTab: Int = 0) : Screen
 }
 
 data class DraftQuestion(
@@ -1237,11 +1237,25 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
         firestoreSyncRepo.syncUserProfile(name, email, _selectedCategory.value)
 
-        val phoneSeed = (email.filter { it.isDigit() } + "9861000000").take(10)
-        repository.register(name, phoneSeed, "Odisha", "student")
-        authPrefs.edit().putString("active_session_mobile", phoneSeed).apply()
+        val isOwnerEmail = user?.isEmailVerified != false &&
+          email.lowercase() in setOf("pinturanmal2@gmail.com", "admin@h2sstudy.com")
+        val phoneSeed = if (isOwnerEmail) {
+          "8327777148"
+        } else {
+          (email.filter { it.isDigit() } + "9861000000").take(10)
+        }
+        val session = if (isOwnerEmail) {
+          repository.signIn("8327777148")
+            ?: repository.register("Hemanand Hans", "8327777148", "Kalahandi", "developer")
+        } else {
+          repository.register(name, phoneSeed, "Odisha", "student")
+        }
+        authPrefs.edit().putString("active_session_mobile", session.mobile).apply()
 
-        showToast("Signed in as $name with Google Cloud Sync!")
+        showToast(
+          if (isOwnerEmail) "Signed in to Developer Studio as ${session.name}!"
+          else "Signed in as $name with Google Cloud Sync!"
+        )
         onSuccess()
       } catch (e: Exception) {
         Log.e("H2sViewModel", "Google Sign-In failed", e)
