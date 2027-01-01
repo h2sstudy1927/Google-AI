@@ -401,6 +401,185 @@
     const escapeHtml = (str = '') =>
       String(str).replace(/[&<>'"]/g, (t) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[t] || t));
 
+    // ---------- Cross-Device Cloud Account Sync (Firestore REST + Salted SHA-256) ----------
+    const H2S_PASSWORD_SALT = 'H2S_ODISHA_EXAM_SALT_2026';
+    const H2S_FIRESTORE_DB_BASE =
+      'https://firestore.googleapis.com/v1/projects/gen-lang-client-0461319408/databases/ai-studio-android-h2sstudy-e52c8fe7-6598-4194-a386-a96708b8e9fe/documents';
+    const isSha256Hex = (str) => /^[0-9a-f]{64}$/.test(String(str || ''));
+    const isTenDigitMobile = (m) => /^[0-9]{10}$/.test(String(m || '').trim());
+
+    async function hashPasswordSha256(password) {
+      const input = String(password || '') + H2S_PASSWORD_SALT;
+      if (window.crypto && window.crypto.subtle && typeof TextEncoder !== 'undefined') {
+        const bytes = new TextEncoder().encode(input);
+        const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      // Pure JS SHA-256 fallback for insecure HTTP dev contexts where crypto.subtle is unavailable
+      const rrot = (v, n) => (v >>> n) | (v << (32 - n));
+      const K = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+      ];
+      let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+      const msg = unescape(encodeURIComponent(input));
+      const words = [];
+      for (let i = 0; i < msg.length; i++) words[i >> 2] |= msg.charCodeAt(i) << ((3 - (i % 4)) * 8);
+      const bitLen = msg.length * 8;
+      words[bitLen >> 5] |= 0x80 << (24 - (bitLen % 32));
+      words[(((bitLen + 64) >> 9) << 4) + 15] = bitLen;
+      const w = new Array(64);
+      for (let i = 0; i < words.length; i += 16) {
+        for (let t = 0; t < 16; t++) w[t] = words[i + t] | 0;
+        for (let t = 16; t < 64; t++) {
+          const s0 = rrot(w[t - 15], 7) ^ rrot(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+          const s1 = rrot(w[t - 2], 17) ^ rrot(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+          w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+        }
+        let [a, b, c, d, e, f, g, h] = H;
+        for (let t = 0; t < 64; t++) {
+          const S1 = rrot(e, 6) ^ rrot(e, 11) ^ rrot(e, 25);
+          const ch = (e & f) ^ (~e & g);
+          const temp1 = (h + S1 + ch + K[t] + w[t]) | 0;
+          const S0 = rrot(a, 2) ^ rrot(a, 13) ^ rrot(a, 22);
+          const maj = (a & b) ^ (a & c) ^ (b & c);
+          const temp2 = (S0 + maj) | 0;
+          h = g; g = f; f = e; e = (d + temp1) | 0;
+          d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+        }
+        H = [(H[0]+a)|0,(H[1]+b)|0,(H[2]+c)|0,(H[3]+d)|0,(H[4]+e)|0,(H[5]+f)|0,(H[6]+g)|0,(H[7]+h)|0];
+      }
+      return H.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+    }
+
+    async function verifyStoredPassword(plain, userObj) {
+      if (!userObj || !plain) return false;
+      if (isSha256Hex(userObj.passwordHash)) {
+        return (await hashPasswordSha256(plain)) === userObj.passwordHash;
+      }
+      if (typeof userObj.password === 'string' && userObj.password.length > 0) {
+        if (isSha256Hex(userObj.password)) {
+          return (await hashPasswordSha256(plain)) === userObj.password;
+        }
+        return userObj.password === plain;
+      }
+      return false;
+    }
+
+    const sanitizeSessionUser = (u) => {
+      if (!u) return null;
+      const { password, passwordHash, ...safe } = u;
+      return safe;
+    };
+
+    const parseFirestoreMobileAccount = (doc) => {
+      const f = doc && doc.fields;
+      if (!f) return null;
+      return {
+        mobile: f.mobile?.stringValue || '',
+        name: f.name?.stringValue || 'Aspirant',
+        district: f.district?.stringValue || 'Odisha',
+        role: f.role?.stringValue || 'student',
+        requestedRole: f.requestedRole?.stringValue || 'student',
+        isApproved: typeof f.isApproved?.booleanValue === 'boolean' ? f.isApproved.booleanValue : true,
+        isAdmin: f.isAdmin?.booleanValue === true,
+        passwordHash: f.passwordHash?.stringValue || ''
+      };
+    };
+
+    async function cloudGetMobileAccount(mobile) {
+      const mob = String(mobile || '').trim();
+      if (!isTenDigitMobile(mob)) return { status: 'error', account: null };
+      try {
+        const res = await fetch(`${H2S_FIRESTORE_DB_BASE}/mobile_accounts/${encodeURIComponent(mob)}`, {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' }
+        });
+        if (res.status === 404) return { status: 'not_found', account: null };
+        if (!res.ok) return { status: 'error', account: null };
+        const json = await res.json();
+        const account = parseFirestoreMobileAccount(json);
+        return account ? { status: 'found', account } : { status: 'not_found', account: null };
+      } catch {
+        return { status: 'error', account: null };
+      }
+    }
+
+    async function cloudCreateMobileAccount({ mobile, name, district, requestedRole, passwordHash }) {
+      const mob = String(mobile || '').trim();
+      if (!isTenDigitMobile(mob) || mob === '8327777148' || !isSha256Hex(passwordHash)) {
+        return { status: 'invalid' };
+      }
+      const safeReq = requestedRole === 'teacher' ? 'teacher' : 'student';
+      const safeTs = new Date(Date.now() - 60000).toISOString();
+      const body = {
+        fields: {
+          mobile: { stringValue: mob },
+          name: { stringValue: String(name || 'Aspirant').trim().slice(0, 100) },
+          district: { stringValue: String(district || 'Odisha').trim().slice(0, 60) },
+          role: { stringValue: 'student' },
+          requestedRole: { stringValue: safeReq },
+          isApproved: { booleanValue: safeReq !== 'teacher' },
+          isAdmin: { booleanValue: false },
+          passwordHash: { stringValue: passwordHash },
+          createdAt: { timestampValue: safeTs },
+          updatedAt: { timestampValue: safeTs }
+        }
+      };
+      try {
+        const res = await fetch(
+          `${H2S_FIRESTORE_DB_BASE}/mobile_accounts/${encodeURIComponent(mob)}?currentDocument.exists=false`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify(body)
+          }
+        );
+        if (res.ok) return { status: 'ok' };
+        if (res.status === 409 || res.status === 400 || res.status === 403) return { status: 'exists' };
+        return { status: 'error' };
+      } catch {
+        return { status: 'error' };
+      }
+    }
+
+    async function cloudUpdateMobileAccountPassword({ mobile, prevPasswordHash, newPasswordHash }) {
+      const mob = String(mobile || '').trim();
+      if (!isTenDigitMobile(mob) || !isSha256Hex(prevPasswordHash) || !isSha256Hex(newPasswordHash)) {
+        return { status: 'invalid' };
+      }
+      const safeTs = new Date(Date.now() - 60000).toISOString();
+      const body = {
+        fields: {
+          prevPasswordHash: { stringValue: prevPasswordHash },
+          passwordHash: { stringValue: newPasswordHash },
+          updatedAt: { timestampValue: safeTs }
+        }
+      };
+      const mask = 'updateMask.fieldPaths=prevPasswordHash&updateMask.fieldPaths=passwordHash&updateMask.fieldPaths=updatedAt';
+      try {
+        const res = await fetch(
+          `${H2S_FIRESTORE_DB_BASE}/mobile_accounts/${encodeURIComponent(mob)}?${mask}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify(body)
+          }
+        );
+        if (res.ok) return { status: 'ok' };
+        if (res.status === 403) return { status: 'wrong_password' };
+        return { status: 'error' };
+      } catch {
+        return { status: 'error' };
+      }
+    }
+
     // ---------- Course Pricing & UPI Payment Helpers ----------
     const DEFAULT_PAYMENT_SETTINGS = {
       upiId: '',
@@ -579,7 +758,7 @@
       </div>
     );
 
-    // ---------- Auth Gate Screen (Strict Manual Login + First-Time Sign Up) ----------
+    // ---------- Auth Gate Screen (Cloud-Synced Manual Login + First-Time Sign Up) ----------
     function AuthGate({ users, onLogin, onRegister, showToast }) {
       const [tab, setTab] = useState('login');
       const [loginMobile, setLoginMobile] = useState('');
@@ -589,51 +768,126 @@
       const [suDistrict, setSuDistrict] = useState('Kalahandi');
       const [suRole, setSuRole] = useState('student');
       const [suPassword, setSuPassword] = useState('');
+      const [busy, setBusy] = useState(false);
 
-      const submitLogin = (e) => {
+      const submitLogin = async (e) => {
         e.preventDefault();
+        if (busy) return;
         const mob = loginMobile.trim();
-        const found = users.find(u => u.mobile === mob);
-        if (!found) {
-          showToast(`No account found for +91 ${mob}. Please Sign Up first.`, 'error');
-          setSuMobile(mob);
-          setTab('signup');
-          return;
-        }
-        if (found.password !== loginPassword) {
-          showToast('Incorrect password. Please verify and try again.', 'error');
-          return;
-        }
-        onLogin(found);
-      };
-
-      const submitSignUp = (e) => {
-        e.preventDefault();
-        const mob = suMobile.trim();
-        if (!/^\d{10}$/.test(mob)) {
+        if (!isTenDigitMobile(mob)) {
           showToast('Please enter a valid 10-digit mobile number.', 'error');
           return;
         }
-        if (users.some(u => u.mobile === mob)) {
-          showToast('This mobile number is already registered. Please log in.', 'error');
+        setBusy(true);
+        try {
+          // 1. Check cloud first for student accounts so logins work identically across tablet, phone, and Android app
+          const cloudRes = mob !== '8327777148' ? await cloudGetMobileAccount(mob) : { status: 'skip', account: null };
+          if (cloudRes.status === 'found' && cloudRes.account) {
+            const matched = await verifyStoredPassword(loginPassword, cloudRes.account);
+            if (!matched) {
+              showToast(`Incorrect password for +91 ${mob}. If you created this account on another device, enter the password set there.`, 'error');
+              return;
+            }
+            onLogin(cloudRes.account, { syncedFromCloud: true });
+            return;
+          }
+
+          // 2. Fallback to local cache (developer master account, offline, or first-time cloud upload)
+          const found = users.find(u => u.mobile === mob);
+          if (!found) {
+            showToast(`No account found for +91 ${mob}. Please Sign Up first.`, 'error');
+            setSuMobile(mob);
+            setTab('signup');
+            return;
+          }
+          const matched = await verifyStoredPassword(loginPassword, found);
+          if (!matched) {
+            showToast('Incorrect password. Please verify and try again.', 'error');
+            return;
+          }
+
+          // If this account existed only on this device, automatically back it up to cloud now
+          if (cloudRes.status === 'not_found' && mob !== '8327777148') {
+            const hash = await hashPasswordSha256(loginPassword);
+            const uploaded = await cloudCreateMobileAccount({
+              mobile: mob,
+              name: found.name,
+              district: found.district || 'Odisha',
+              requestedRole: found.requestedRole || (found.role === 'teacher' ? 'teacher' : 'student'),
+              passwordHash: hash
+            });
+            onLogin({ ...found, passwordHash: hash }, { uploadedToCloud: uploaded.status === 'ok' });
+            return;
+          }
+          onLogin(found);
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const submitSignUp = async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const mob = suMobile.trim();
+        if (!isTenDigitMobile(mob)) {
+          showToast('Please enter a valid 10-digit mobile number.', 'error');
+          return;
+        }
+        if (mob === '8327777148') {
+          showToast('This mobile number is reserved. Please log in instead.', 'error');
           setLoginMobile(mob);
           setTab('login');
           return;
         }
-        if (!suName.trim() || !suPassword.trim()) {
-          showToast('Please fill in your full name and password.', 'error');
+        if (!suName.trim() || suPassword.length < 4) {
+          showToast('Please enter your full name and a password (at least 4 characters).', 'error');
           return;
         }
-        onRegister({
-          name: suName.trim(),
-          mobile: mob,
-          district: suDistrict,
-          role: 'student',
-          requestedRole: suRole,
-          isApproved: suRole !== 'teacher',
-          isAdmin: false,
-          password: suPassword
-        });
+        setBusy(true);
+        try {
+          // Check cloud first to prevent creating conflicting accounts on another device
+          const cloudCheck = await cloudGetMobileAccount(mob);
+          if (cloudCheck.status === 'found') {
+            showToast('This mobile number is already registered. Please log in with your password.', 'error');
+            setLoginMobile(mob);
+            setTab('login');
+            return;
+          }
+          if (users.some(u => u.mobile === mob) && cloudCheck.status !== 'not_found') {
+            showToast('This mobile number is already registered. Please log in.', 'error');
+            setLoginMobile(mob);
+            setTab('login');
+            return;
+          }
+
+          const passwordHash = await hashPasswordSha256(suPassword);
+          const createRes = await cloudCreateMobileAccount({
+            mobile: mob,
+            name: suName.trim(),
+            district: suDistrict,
+            requestedRole: suRole,
+            passwordHash
+          });
+          if (createRes.status === 'exists') {
+            showToast('This mobile number is already registered. Please log in with your password.', 'error');
+            setLoginMobile(mob);
+            setTab('login');
+            return;
+          }
+
+          onRegister({
+            name: suName.trim(),
+            mobile: mob,
+            district: suDistrict,
+            role: 'student',
+            requestedRole: suRole,
+            isApproved: suRole !== 'teacher',
+            isAdmin: false,
+            passwordHash
+          }, createRes.status === 'ok');
+        } finally {
+          setBusy(false);
+        }
       };
 
       return (
@@ -708,9 +962,10 @@
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-xl bg-[#0B74B8] hover:bg-[#085C93] text-white font-bold text-sm shadow-md transition"
+                    disabled={busy}
+                    className={`w-full py-3 rounded-xl text-white font-bold text-sm shadow-md transition ${busy ? 'bg-[#0B74B8]/70 cursor-wait' : 'bg-[#0B74B8] hover:bg-[#085C93]'}`}
                   >
-                    Sign In to Portal →
+                    {busy ? 'Checking Account…' : 'Sign In to Portal →'}
                   </button>
                   <p className="text-[11px] text-center text-slate-500">
                     New student or faculty?{' '}
@@ -748,11 +1003,18 @@
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Create Password</label>
-                    <input type="password" required value={suPassword} onChange={e => setSuPassword(e.target.value)} placeholder="Choose a password" className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-[#0B74B8]" />
+                    <input type="password" required minLength={4} value={suPassword} onChange={e => setSuPassword(e.target.value)} placeholder="At least 4 characters" className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-[#0B74B8]" />
                   </div>
-                  <button type="submit" className="w-full py-3 rounded-xl bg-purple-800 hover:bg-purple-900 text-white font-bold text-sm shadow-md transition">
-                    Create Account &amp; Enter →
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className={`w-full py-3 rounded-xl text-white font-bold text-sm shadow-md transition ${busy ? 'bg-purple-800/70 cursor-wait' : 'bg-purple-800 hover:bg-purple-900'}`}
+                  >
+                    {busy ? 'Saving Account to Cloud…' : 'Create Account & Enter →'}
                   </button>
+                  <p className="text-[11px] text-center text-slate-500">
+                    Your account syncs securely across mobile, tablet &amp; desktop.
+                  </p>
                 </form>
               )}
             </div>
@@ -2748,6 +3010,10 @@
       const [search, setSearch] = useState('');
       const [chip, setChip] = useState('ALL');
       const [toasts, setToasts] = useState([]);
+      const [showPasswordModal, setShowPasswordModal] = useState(false);
+      const [pwCurrent, setPwCurrent] = useState('');
+      const [pwNext, setPwNext] = useState('');
+      const [pwBusy, setPwBusy] = useState(false);
 
       const showToast = useCallback((msg, type = 'info') => {
         const id = Date.now() + Math.random();
@@ -2757,23 +3023,133 @@
 
       const isDev = hasFacultyAccess(currentUser);
 
-      const handleLogin = (user) => {
-        setCurrentUser(user);
-        saveJson('h2s_active_session', user);
-        setView('home');
-        showToast(`Welcome back, ${user.name}!`, 'success');
+      // Quietly upload an already-logged-in local account (e.g. tablet session created before cloud sync)
+      useEffect(() => {
+        if (!currentUser || currentUser.mobile === '8327777148' || !isTenDigitMobile(currentUser.mobile)) return;
+        let cancelled = false;
+        (async () => {
+          const check = await cloudGetMobileAccount(currentUser.mobile);
+          if (cancelled || check.status !== 'not_found') return;
+          const localMatch = users.find(u => u.mobile === currentUser.mobile) || currentUser;
+          const rawOrHash = localMatch.passwordHash || localMatch.password || '';
+          if (!rawOrHash) return;
+          const hash = isSha256Hex(rawOrHash) ? rawOrHash : await hashPasswordSha256(rawOrHash);
+          const up = await cloudCreateMobileAccount({
+            mobile: localMatch.mobile,
+            name: localMatch.name,
+            district: localMatch.district || 'Odisha',
+            requestedRole: localMatch.requestedRole || (localMatch.role === 'teacher' ? 'teacher' : 'student'),
+            passwordHash: hash
+          });
+          if (!cancelled && up.status === 'ok') {
+            setUsers(prev => {
+              const next = prev.map(u => {
+                if (u.mobile !== localMatch.mobile) return u;
+                const { password, ...rest } = u;
+                return { ...rest, passwordHash: hash };
+              });
+              saveJson('h2s_registered_users', next.filter(u => u.mobile !== '8327777148' && u.mobile !== '9861012345'));
+              return next;
+            });
+          }
+        })();
+        return () => { cancelled = true; };
+      }, [currentUser?.mobile]);
+
+      const persistLocalUser = (userObj) => {
+        const { password, ...clean } = userObj;
+        const storedRecord = userObj.mobile === '8327777148' ? userObj : clean;
+        setUsers(prev => {
+          const exists = prev.some(u => u.mobile === storedRecord.mobile);
+          const next = exists
+            ? prev.map(u => (u.mobile === storedRecord.mobile ? { ...u, ...storedRecord } : u))
+            : [...prev, storedRecord];
+          saveJson('h2s_registered_users', next.filter(u => u.mobile !== '8327777148' && u.mobile !== '9861012345'));
+          return next;
+        });
       };
 
-      const handleRegister = (newUser) => {
-        const nextUsers = [...users, newUser];
-        setUsers(nextUsers);
-        saveJson('h2s_registered_users', nextUsers);
-        setCurrentUser(newUser);
-        saveJson('h2s_active_session', newUser);
+      const handleLogin = (user, meta = {}) => {
+        if (user.mobile !== '8327777148' && isSha256Hex(user.passwordHash)) {
+          persistLocalUser(user);
+        }
+        const safeUser = sanitizeSessionUser(user);
+        setCurrentUser(safeUser);
+        saveJson('h2s_active_session', safeUser);
+        setView('home');
+        if (meta.uploadedToCloud) {
+          showToast(`Welcome back, ${safeUser.name}! Your account is now synced for all devices.`, 'success');
+        } else {
+          showToast(`Welcome back, ${safeUser.name}!`, 'success');
+        }
+      };
+
+      const handleRegister = (newUser, syncedToCloud = false) => {
+        persistLocalUser(newUser);
+        const safeUser = sanitizeSessionUser(newUser);
+        setCurrentUser(safeUser);
+        saveJson('h2s_active_session', safeUser);
         setView('home');
         showToast(newUser.requestedRole === 'teacher'
           ? 'Account created! Faculty request submitted for approval.'
-          : `Welcome to H2S STUDY, ${newUser.name}!`, 'success');
+          : syncedToCloud
+            ? `Welcome to H2S STUDY, ${safeUser.name}! Saved for mobile, tablet & desktop.`
+            : `Welcome to H2S STUDY, ${safeUser.name}! (Will sync when online.)`, 'success');
+      };
+
+      const handleChangePassword = async (e) => {
+        e.preventDefault();
+        if (!currentUser || pwBusy) return;
+        if (pwNext.length < 4) {
+          showToast('New password must be at least 4 characters.', 'error');
+          return;
+        }
+        setPwBusy(true);
+        try {
+          const prevHash = await hashPasswordSha256(pwCurrent);
+          const nextHash = await hashPasswordSha256(pwNext);
+          const cloudCheck = await cloudGetMobileAccount(currentUser.mobile);
+          if (cloudCheck.status === 'found' && cloudCheck.account) {
+            if (cloudCheck.account.passwordHash !== prevHash) {
+              showToast('Current password is incorrect.', 'error');
+              return;
+            }
+            const upd = await cloudUpdateMobileAccountPassword({
+              mobile: currentUser.mobile,
+              prevPasswordHash: prevHash,
+              newPasswordHash: nextHash
+            });
+            if (upd.status !== 'ok') {
+              showToast('Could not update password right now. Please try again.', 'error');
+              return;
+            }
+            persistLocalUser({ ...currentUser, passwordHash: nextHash });
+          } else if (cloudCheck.status === 'not_found') {
+            const localMatch = users.find(u => u.mobile === currentUser.mobile);
+            const ok = localMatch ? await verifyStoredPassword(pwCurrent, localMatch) : false;
+            if (!ok) {
+              showToast('Current password is incorrect.', 'error');
+              return;
+            }
+            await cloudCreateMobileAccount({
+              mobile: currentUser.mobile,
+              name: currentUser.name,
+              district: currentUser.district || 'Odisha',
+              requestedRole: currentUser.requestedRole || 'student',
+              passwordHash: nextHash
+            });
+            persistLocalUser({ ...currentUser, passwordHash: nextHash });
+          } else {
+            showToast('Network error — please check your internet connection.', 'error');
+            return;
+          }
+          setPwCurrent('');
+          setPwNext('');
+          setShowPasswordModal(false);
+          showToast('Password updated across all your devices!', 'success');
+        } finally {
+          setPwBusy(false);
+        }
       };
 
       const handleLogout = () => {
@@ -2784,7 +3160,57 @@
         showToast('Logged out successfully.', 'info');
       };
 
+      const studentOrders = useMemo(
+        () => (currentUser ? orders.filter(o => o.studentMobile === currentUser.mobile) : []),
+        [orders, currentUser]
+      );
+
+      const { unlockedCategories, pendingCategories } = useMemo(() => {
+        const unlocked = new Set();
+        const pending = new Set();
+        if (isDev) {
+          window.H2S_CATEGORIES.forEach(c => unlocked.add(String(c.id || '').toUpperCase()));
+          mockCatalog.forEach(m => {
+            if (m.category) unlocked.add(String(m.category).toUpperCase());
+          });
+          return { unlockedCategories: unlocked, pendingCategories: pending };
+        }
+        const now = Date.now();
+        studentOrders.forEach(o => {
+          const cat = String(o.categoryId || '').toUpperCase();
+          if (!cat) return;
+          const notExpired = !o.expiresAt || Number(o.expiresAt) > now;
+          if (o.status === 'APPROVED' && notExpired) {
+            unlocked.add(cat);
+          }
+        });
+        studentOrders.forEach(o => {
+          const cat = String(o.categoryId || '').toUpperCase();
+          if (cat && o.status === 'PENDING' && !unlocked.has(cat)) {
+            pending.add(cat);
+          }
+        });
+        return { unlockedCategories: unlocked, pendingCategories: pending };
+      }, [isDev, studentOrders, mockCatalog]);
+
+      const openCourseStore = (cat = 'ALL') => {
+        setCourseInitialCategory(cat || 'ALL');
+        setView('courses');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const handleStartTest = (test) => {
+        if (!test) return;
+        const cat = String(test.category || '').toUpperCase();
+        if (!isDev && !unlockedCategories.has(cat)) {
+          if (pendingCategories.has(cat)) {
+            showToast(`Your ${cat} payment is pending verification. Content unlocks once approved.`, 'info');
+          } else {
+            showToast(`Unlock the ${cat} course to attempt this mock test.`, 'info');
+          }
+          openCourseStore(cat);
+          return;
+        }
         setActiveTest(test);
         setView('exam');
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2861,17 +3287,6 @@
         () => orders.filter(o => o.status === 'PENDING').length,
         [orders]
       );
-
-      const studentOrders = useMemo(
-        () => (currentUser ? orders.filter(o => o.studentMobile === currentUser.mobile) : []),
-        [orders, currentUser]
-      );
-
-      const openCourseStore = (cat = 'ALL') => {
-        setCourseInitialCategory(cat || 'ALL');
-        setView('courses');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      };
 
       const handleSaveCourse = (draft) => {
         if (!isDev) {
@@ -3068,8 +3483,41 @@
         );
       }
 
-      // Full-screen CBT Exam Hall
+      // Full-screen CBT Exam Hall (hard entitlement guard)
       if (view === 'exam' && activeTest) {
+        const activeCat = String(activeTest.category || '').toUpperCase();
+        if (!isDev && !unlockedCategories.has(activeCat)) {
+          return (
+            <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+              <ToastStack toasts={toasts} />
+              <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-lg p-6 text-center space-y-4">
+                <div className="text-4xl">🔒</div>
+                <h2 className="text-xl font-black text-slate-900">{activeCat} Course Locked</h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {pendingCategories.has(activeCat)
+                    ? `Your ${activeCat} payment is waiting for faculty verification. Once approved, this mock test will unlock automatically.`
+                    : `Purchase the ${activeCat} course to unlock this mock test and start your timed CBT exam.`}
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => openCourseStore(activeCat)}
+                    className="px-4 py-2.5 rounded-xl bg-[#0B74B8] hover:bg-[#085C93] text-white text-xs font-extrabold"
+                  >
+                    {pendingCategories.has(activeCat) ? 'View Pending Order' : `Unlock ${activeCat} Course →`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('home')}
+                    className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold"
+                  >
+                    Back to Home
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        }
         return (
           <>
             <ToastStack toasts={toasts} />
@@ -3124,6 +3572,11 @@
                 <span className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${isDev ? 'bg-amber-950/60 border-amber-400 text-amber-300' : 'bg-purple-950/60 border-purple-500 text-white'}`}>
                   {isDev ? '👑 Hemanand (Dev)' : currentUser.name}
                 </span>
+                {!isDev && currentUser.mobile !== '9861012345' && (
+                  <button type="button" onClick={() => setShowPasswordModal(true)} title="Change Password" className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold">
+                    🔑
+                  </button>
+                )}
                 <button type="button" onClick={handleLogout} className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold">
                   Logout
                 </button>
@@ -3164,13 +3617,31 @@
                         <h2 className="text-xl sm:text-2xl font-black">Namaskar, {currentUser.name} 🙏</h2>
                         <p className="text-xs sm:text-sm text-purple-100 mt-1">District: {currentUser.district} • Responsive CBT Mock Test Portal (+1.00 / -0.25)</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleStartTest(mockCatalog.find(m => m.id === 'mock_rrb_clerk_ca_01') || mockCatalog[0])}
-                        className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow shrink-0"
-                      >
-                        Start RRB Clerk CA Mock (100 Qs) →
-                      </button>
+                      {(() => {
+                        const featuredRrb = mockCatalog.find(m => m.id === 'mock_rrb_clerk_ca_01') || mockCatalog[0];
+                        const fCat = String(featuredRrb?.category || 'BANKING').toUpperCase();
+                        const fUnlocked = unlockedCategories.has(fCat);
+                        const fPending = pendingCategories.has(fCat);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => (fUnlocked ? handleStartTest(featuredRrb) : openCourseStore(fCat))}
+                            className={`px-5 py-2.5 rounded-xl text-xs font-extrabold shadow shrink-0 ${
+                              fUnlocked
+                                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                                : fPending
+                                  ? 'bg-amber-200 hover:bg-amber-100 text-slate-950'
+                                  : 'bg-white hover:bg-slate-100 text-slate-950'
+                            }`}
+                          >
+                            {fUnlocked
+                              ? 'Start RRB Clerk CA Mock (100 Qs) →'
+                              : fPending
+                                ? `⏳ ${fCat} Payment Pending →`
+                                : `🔒 Unlock ${fCat} Course →`}
+                          </button>
+                        );
+                      })()}
                     </section>
 
                     <button
@@ -3242,6 +3713,9 @@
                     </div>
                   ) : filteredCategories.map(cat => {
                     const count = mockCatalog.filter(m => m.category === cat.id).length;
+                    const catUpper = String(cat.id || '').toUpperCase();
+                    const isCatUnlocked = isDev || unlockedCategories.has(catUpper);
+                    const isCatPending = !isDev && pendingCategories.has(catUpper);
                     return (
                       <button
                         key={cat.id}
@@ -3251,7 +3725,22 @@
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="space-y-1.5">
-                            <span className="inline-block px-2 py-0.5 rounded bg-amber-300 text-slate-950 text-[9px] font-black uppercase tracking-wider">{cat.badge}</span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-block px-2 py-0.5 rounded bg-amber-300 text-slate-950 text-[9px] font-black uppercase tracking-wider">{cat.badge}</span>
+                              {!isDev && (
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                                    isCatUnlocked
+                                      ? 'bg-emerald-400/25 border-emerald-300/70 text-emerald-100'
+                                      : isCatPending
+                                        ? 'bg-amber-300/25 border-amber-200/70 text-amber-100'
+                                        : 'bg-rose-500/35 border-rose-300/70 text-rose-100'
+                                  }`}
+                                >
+                                  {isCatUnlocked ? '🔓 Unlocked' : isCatPending ? '⏳ Pending' : '🔒 Locked'}
+                                </span>
+                              )}
+                            </div>
                             <h3 className="font-brand text-xl font-black leading-tight">{cat.title}</h3>
                             <p className="text-[11px] text-white/85">{cat.subtitle}</p>
                           </div>
@@ -3259,7 +3748,9 @@
                         </div>
                         <div className="mt-4 pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px] font-bold">
                           <span className="text-white/90">{count} Mock Test{count !== 1 ? 's' : ''}</span>
-                          <span className="text-amber-300">Open Folder →</span>
+                          <span className="text-amber-300">
+                            {isCatUnlocked ? 'Open Folder →' : isCatPending ? 'Pending Approval →' : 'Preview Folder →'}
+                          </span>
                         </div>
                       </button>
                     );
@@ -3268,52 +3759,177 @@
               </div>
             )}
 
-            {view === 'folder' && (
-              <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-5">
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-                  <div>
-                    <button type="button" onClick={() => setView('home')} className="text-xs font-bold text-[#0B74B8] hover:underline mb-1">← Back to Dashboard</button>
-                    <h2 className="text-xl font-black text-slate-900">
-                      {window.H2S_CATEGORIES.find(c => c.id === selectedCategory)?.title || 'Mock Tests'}
-                    </h2>
-                    <p className="text-xs text-slate-500">Strict competitive marking: +1.00 correct, -0.25 wrong, 0 unanswered.</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2 self-start sm:self-center">
-                    <button
-                      type="button"
-                      onClick={() => openCourseStore(selectedCategory)}
-                      className="px-4 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-extrabold"
-                    >
-                      View Course Fees &amp; Discounts
-                    </button>
-                    {isDev && (
-                      <button type="button" onClick={() => setView('create')} className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">+ Add Mock Test</button>
-                    )}
-                  </div>
-                </div>
+            {view === 'folder' && (() => {
+              const folderCatUpper = String(selectedCategory || '').toUpperCase();
+              const folderUnlocked = isDev || unlockedCategories.has(folderCatUpper);
+              const folderPending = !isDev && pendingCategories.has(folderCatUpper);
+              const folderTests = mockCatalog.filter(m => m.category === selectedCategory);
+              const matchingCourse = courses.find(c => String(c.categoryId || '').toUpperCase() === folderCatUpper && c.isPublished !== false);
+              const matchingPricing = matchingCourse ? calcCoursePricing(matchingCourse, '') : null;
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {mockCatalog.filter(m => m.category === selectedCategory).map(test => (
-                    <div key={test.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:border-[#0B74B8] transition flex flex-col justify-between gap-4">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="px-2.5 py-0.5 rounded bg-[#E6F2FA] text-[#0B74B8] text-[10px] font-bold uppercase">{test.subject}</span>
-                          <span className="text-xs font-semibold text-slate-500">⏱ {test.duration} mins</span>
-                        </div>
-                        <h3 className="text-base font-extrabold text-slate-900">{test.title}</h3>
-                        <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{test.description}</p>
-                      </div>
-                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-                        <span className="text-xs text-slate-700 font-semibold">{test.questions.length} MCQs • +1 / -0.25</span>
-                        <button type="button" onClick={() => handleStartTest(test)} className="px-4 py-2.5 rounded-xl bg-[#0B74B8] hover:bg-[#085C93] text-white text-xs font-bold shadow-sm">
-                          Start CBT Test →
-                        </button>
-                      </div>
+              return (
+                <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-5">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                    <div>
+                      <button type="button" onClick={() => setView('home')} className="text-xs font-bold text-[#0B74B8] hover:underline mb-1">← Back to Dashboard</button>
+                      <h2 className="text-xl font-black text-slate-900">
+                        {window.H2S_CATEGORIES.find(c => c.id === selectedCategory)?.title || 'Mock Tests'}
+                      </h2>
+                      <p className="text-xs text-slate-500">Strict competitive marking: +1.00 correct, -0.25 wrong, 0 unanswered.</p>
                     </div>
-                  ))}
+                    <div className="flex flex-wrap gap-2 self-start sm:self-center">
+                      {!isDev && !folderUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => openCourseStore(folderCatUpper)}
+                          className={`px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm ${
+                            folderPending
+                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                        >
+                          {folderPending
+                            ? `⏳ View Pending ${folderCatUpper} Order`
+                            : `🔒 Unlock ${folderCatUpper} Course${matchingPricing ? ` (${formatInr(matchingPricing.finalPrice)})` : ''} →`}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openCourseStore(folderCatUpper)}
+                          className="px-4 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-extrabold"
+                        >
+                          View Course Fees &amp; Discounts
+                        </button>
+                      )}
+                      {isDev && (
+                        <button type="button" onClick={() => setView('create')} className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">+ Add Mock Test</button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Preview / Entitlement Status Banner for Students */}
+                  {!isDev && (
+                    <div
+                      className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        folderUnlocked
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                          : folderPending
+                            ? 'bg-amber-50 border-amber-200 text-amber-950'
+                            : 'bg-rose-50 border-rose-200 text-rose-950'
+                      }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-black uppercase tracking-wide">
+                          {folderUnlocked
+                            ? '🔓 Unlocked & Active — Full Access'
+                            : folderPending
+                              ? '⏳ Payment Verification Pending — Content Locked'
+                              : '🔒 Preview Mode — Content Locked'}
+                        </div>
+                        <p className="text-xs opacity-90 leading-relaxed">
+                          {folderUnlocked
+                            ? `Your ${folderCatUpper} course is active. You can attempt every mock test listed below.`
+                            : folderPending
+                              ? `You can preview what is inside ${folderCatUpper}. Tests unlock automatically once faculty approves your UTR reference.`
+                              : `Browse every mock test included in ${folderCatUpper} below. Complete course payment to unlock full CBT access${matchingCourse ? ` — ${matchingCourse.title}` : ''}.`}
+                        </p>
+                      </div>
+                      {!folderUnlocked && (
+                        <button
+                          type="button"
+                          onClick={() => openCourseStore(folderCatUpper)}
+                          className={`px-4 py-2.5 rounded-xl text-xs font-extrabold shrink-0 self-start sm:self-center shadow-sm ${
+                            folderPending
+                              ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                              : 'bg-rose-600 hover:bg-rose-700 text-white'
+                          }`}
+                        >
+                          {folderPending ? 'View Pending Order →' : `Unlock ${folderCatUpper} Now →`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {folderTests.length === 0 ? (
+                      <div className="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                        No mock tests have been added to {folderCatUpper} yet.
+                      </div>
+                    ) : folderTests.map(test => {
+                      const testCat = String(test.category || selectedCategory).toUpperCase();
+                      const testUnlocked = isDev || unlockedCategories.has(testCat);
+                      const testPending = !isDev && pendingCategories.has(testCat);
+                      return (
+                        <div
+                          key={test.id}
+                          className={`bg-white rounded-2xl border p-5 shadow-sm transition flex flex-col justify-between gap-4 ${
+                            testUnlocked
+                              ? 'border-slate-200 hover:border-[#0B74B8]'
+                              : testPending
+                                ? 'border-amber-200 bg-amber-50/20'
+                                : 'border-slate-200 bg-slate-50/60'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                              <div className="flex items-center gap-1.5">
+                                <span className="px-2.5 py-0.5 rounded bg-[#E6F2FA] text-[#0B74B8] text-[10px] font-bold uppercase">{test.subject}</span>
+                                {!isDev && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                      testUnlocked
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : testPending
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : 'bg-rose-100 text-rose-800'
+                                    }`}
+                                  >
+                                    {testUnlocked ? '🔓 Unlocked' : testPending ? '⏳ Pending' : '🔒 Locked'}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-xs font-semibold text-slate-500">⏱ {test.duration} mins</span>
+                            </div>
+                            <h3 className="text-base font-extrabold text-slate-900">{test.title}</h3>
+                            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{test.description}</p>
+                          </div>
+                          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                            <span className="text-xs text-slate-700 font-semibold">
+                              {test.questions.length} MCQs • {testUnlocked ? '+1 / -0.25' : 'Preview Available'}
+                            </span>
+                            {testUnlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => handleStartTest(test)}
+                                className="px-4 py-2.5 rounded-xl bg-[#0B74B8] hover:bg-[#085C93] text-white text-xs font-bold shadow-sm"
+                              >
+                                Start CBT Test →
+                              </button>
+                            ) : testPending ? (
+                              <button
+                                type="button"
+                                onClick={() => openCourseStore(testCat)}
+                                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-sm"
+                              >
+                                ⏳ Pending — View Order
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openCourseStore(testCat)}
+                                className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-rose-700 text-white text-xs font-bold shadow-sm"
+                              >
+                                🔒 Unlock {testCat} to Attempt →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {view === 'scorecard' && lastAttempt && (
               <ScorecardView
@@ -3418,6 +4034,33 @@
               </button>
             ))}
           </nav>
+
+          {/* Change Password Modal (Syncs Across Devices) */}
+          {showPasswordModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 no-print">
+              <form onSubmit={handleChangePassword} className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-black text-slate-900">Change Password</h3>
+                  <button type="button" onClick={() => setShowPasswordModal(false)} className="text-slate-500 font-bold px-1">✕</button>
+                </div>
+                <p className="text-xs text-slate-500">Updates your cloud password for <strong>+91 {currentUser.mobile}</strong> across mobile, tablet &amp; desktop.</p>
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-slate-700">Current Password</label>
+                  <input type="password" required value={pwCurrent} onChange={e => setPwCurrent(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-[#0B74B8]" />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-slate-700">New Password</label>
+                  <input type="password" required minLength={4} value={pwNext} onChange={e => setPwNext(e.target.value)} placeholder="At least 4 characters" className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-[#0B74B8]" />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" onClick={() => setShowPasswordModal(false)} className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold">Cancel</button>
+                  <button type="submit" disabled={pwBusy} className="px-4 py-2 rounded-xl bg-[#0B74B8] hover:bg-[#085C93] text-white text-xs font-bold">
+                    {pwBusy ? 'Updating…' : 'Save Password'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       );
     }

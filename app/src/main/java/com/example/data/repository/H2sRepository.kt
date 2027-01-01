@@ -319,11 +319,47 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
     return userDao.getCurrentSession().first()?.toDomain()
   }
 
+  suspend fun getLocalUserByMobile(mobile: String): UserEntity? = userDao.getUserByMobile(mobile)
+
+  suspend fun signInFromCloud(account: CloudMobileAccount): UserSession {
+    val isDeveloper = account.mobile == "8327777148"
+    val existing = userDao.getUserByMobile(account.mobile)
+    val entity = (existing?.copy(
+      name = if (isDeveloper) "Hemanand Hans" else account.name,
+      district = if (isDeveloper) "Kalahandi" else account.district,
+      role = if (isDeveloper) "developer" else account.role,
+      password = account.passwordHash,
+      isApproved = if (isDeveloper) true else account.isApproved,
+      isAdmin = isDeveloper || account.isAdmin,
+      isCurrentSession = true,
+      lastActiveTimestamp = System.currentTimeMillis()
+    ) ?: UserEntity(
+      name = if (isDeveloper) "Hemanand Hans" else account.name,
+      mobile = account.mobile,
+      district = if (isDeveloper) "Kalahandi" else account.district,
+      role = if (isDeveloper) "developer" else account.role,
+      password = account.passwordHash,
+      isApproved = if (isDeveloper) true else account.isApproved,
+      isAdmin = isDeveloper || account.isAdmin,
+      isCurrentSession = true,
+      createdAt = System.currentTimeMillis(),
+      lastActiveTimestamp = System.currentTimeMillis()
+    ))
+    userDao.clearActiveSessions()
+    userDao.insertUser(entity)
+    return entity.toDomain()
+  }
+
+  suspend fun updateLocalPasswordHash(mobile: String, newHash: String) {
+    val existing = userDao.getUserByMobile(mobile) ?: return
+    userDao.insertUser(existing.copy(password = newHash))
+  }
+
   suspend fun authenticateStudent(mobile: String, password: String): Result<UserSession> {
     val user = userDao.getUserByMobile(mobile)
       ?: return Result.failure(Exception("No account found with mobile number +91 $mobile. Please Sign Up first as a 1st time user."))
 
-    if (user.password.isNotBlank() && password.isNotBlank() && !SecurityManager.verifyPassword(password, user.password)) {
+    if (user.password.isNotBlank() && (password.isBlank() || !SecurityManager.verifyPassword(password, user.password))) {
       return Result.failure(Exception("Incorrect password for +91 $mobile. Please check your password and try again."))
     }
 

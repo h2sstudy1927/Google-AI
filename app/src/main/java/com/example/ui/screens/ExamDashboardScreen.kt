@@ -130,7 +130,9 @@ fun ExamDashboardScreen(
   pendingOrdersCount: Int = 0,
   onOpenCourseStore: (String) -> Unit = {},
   onOpenCourseManager: () -> Unit = {},
-  onOpenPaymentSettings: () -> Unit = {}
+  onOpenPaymentSettings: () -> Unit = {},
+  unlockedCategories: Set<String> = emptySet(),
+  pendingCategories: Set<String> = emptySet()
 ) {
   val context = LocalContext.current
 
@@ -386,17 +388,25 @@ fun ExamDashboardScreen(
         val categoryTests = testsByCategory[category.id.uppercase()] ?: emptyList()
         val isExpanded = expandedFolderId == category.id
 
+        val catUpper = category.id.uppercase()
+        val isCatUnlocked = isDeveloperWindow || catUpper in unlockedCategories
+        val isCatPending = !isCatUnlocked && catUpper in pendingCategories
+
         DashboardFolderCard(
           category = category,
           tests = categoryTests,
           isExpanded = isExpanded,
           isDeveloperWindow = isDeveloperWindow,
+          isUnlocked = isCatUnlocked,
+          isPending = isCatPending,
           onToggleExpand = {
             expandedFolderId = if (isExpanded) null else category.id
           },
           onOpenFolder = { onSelectCategory(category.id) },
           onAddMockToFolder = { onOpenCreateMock(category.id) },
-          onAttemptTest = onAttemptTest
+          onAttemptTest = { test ->
+            if (!isCatUnlocked) onOpenCourseStore(catUpper) else onAttemptTest(test)
+          }
         )
       }
     }
@@ -888,6 +898,8 @@ fun DashboardFolderCard(
   onAttemptTest: (ExamTest) -> Unit,
   modifier: Modifier = Modifier,
   isDeveloperWindow: Boolean = false,
+  isUnlocked: Boolean = false,
+  isPending: Boolean = false,
   onAddMockToFolder: () -> Unit = {}
 ) {
   // Theme palette based on Category ID
@@ -970,19 +982,50 @@ fun DashboardFolderCard(
             )
           }
 
-          // Live count badge from Room DB
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(6.dp))
-              .background(Color.White.copy(alpha = 0.15f))
-              .padding(horizontal = 8.dp, vertical = 3.dp)
+          // Right Badges: Lock/Unlocked status (Students) + Mock Count
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
           ) {
-            Text(
-              text = "📝 ${tests.size} Mock Tests",
-              color = Color.White,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Bold
-            )
+            if (!isDeveloperWindow) {
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(
+                    when {
+                      isUnlocked -> Color(0xFF059669)
+                      isPending -> Amber400
+                      else -> Color.Black.copy(alpha = 0.45f)
+                    }
+                  )
+                  .padding(horizontal = 7.dp, vertical = 3.dp)
+              ) {
+                Text(
+                  text = when {
+                    isUnlocked -> "🔓 Unlocked"
+                    isPending -> "⏳ Pending"
+                    else -> "🔒 Locked"
+                  },
+                  color = if (isPending) Slate950 else Color.White,
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.Black
+                )
+              }
+            }
+
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.White.copy(alpha = 0.15f))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+              Text(
+                text = "📝 ${tests.size} Tests",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
           }
         }
 
@@ -1147,6 +1190,8 @@ fun DashboardFolderCard(
               tests.forEach { test ->
                 FolderPreviewTestItem(
                   test = test,
+                  isLocked = !isDeveloperWindow && !isUnlocked,
+                  isPending = !isDeveloperWindow && isPending,
                   onAttempt = { onAttemptTest(test) }
                 )
               }
@@ -1165,7 +1210,9 @@ fun DashboardFolderCard(
 fun FolderPreviewTestItem(
   test: ExamTest,
   onAttempt: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  isLocked: Boolean = false,
+  isPending: Boolean = false
 ) {
   Card(
     modifier = modifier.fillMaxWidth(),
@@ -1199,12 +1246,27 @@ fun FolderPreviewTestItem(
 
       Button(
         onClick = onAttempt,
-        colors = ButtonDefaults.buttonColors(containerColor = Purple800),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = when {
+            isPending -> Color(0xFFB45309)
+            isLocked -> Slate700
+            else -> Purple800
+          }
+        ),
         shape = RoundedCornerShape(8.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         modifier = Modifier.testTag("preview_start_mock_${test.id}")
       ) {
-        Text("Start", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+          text = when {
+            isPending -> "⏳ Pending"
+            isLocked -> "🔒 Unlock"
+            else -> "Start"
+          },
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          color = Color.White
+        )
       }
     }
   }

@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ai.PdfMockGeneratorService
 import com.example.data.model.ExamTest
+import com.example.ui.theme.Amber400
+import com.example.ui.theme.Amber700
 import com.example.ui.theme.Emerald700
 import com.example.ui.theme.Emerald900
 import com.example.ui.theme.Purple200
@@ -56,12 +58,19 @@ fun FolderDetailScreen(
   onAttemptTest: (ExamTest) -> Unit,
   onOpenCreateMock: () -> Unit,
   onOpenCourseStore: (String) -> Unit = {},
+  unlockedCategories: Set<String> = emptySet(),
+  pendingCategories: Set<String> = emptySet(),
+  onUnlockCategory: (String) -> Unit = onOpenCourseStore,
   modifier: Modifier = Modifier
 ) {
   val filteredTests = tests.filter {
     if (category == "ALL") true
     else it.category.equals(category, ignoreCase = true)
   }.ifEmpty { tests }
+
+  val upperCategory = category.uppercase()
+  val isFolderUnlocked = isTeacher || (upperCategory != "ALL" && upperCategory in unlockedCategories)
+  val isFolderPending = !isFolderUnlocked && upperCategory != "ALL" && upperCategory in pendingCategories
 
   val title = when (category) {
     "OPSC" -> "OPSC Exams Folder (OCS / OAS & ASO)"
@@ -140,29 +149,97 @@ fun FolderDetailScreen(
             fontSize = 12.sp,
             color = Slate600
           )
-          OutlinedButton(
-            onClick = { onOpenCourseStore(category) },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("folder_view_course_btn")
-          ) {
-            Text(
-              text = if (category == "ALL") "💳 View Course Fees & Discounts" else "💳 View $category Course Price & Offers",
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              color = Emerald700
-            )
+          if (!isTeacher && upperCategory != "ALL") {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                  when {
+                    isFolderUnlocked -> Color(0xFFECFDF5)
+                    isFolderPending -> Color(0xFFFFFBEB)
+                    else -> Color(0xFFF1F5F9)
+                  }
+                )
+                .border(
+                  1.dp,
+                  when {
+                    isFolderUnlocked -> Emerald700.copy(alpha = 0.45f)
+                    isFolderPending -> Amber400
+                    else -> Slate400.copy(alpha = 0.55f)
+                  },
+                  RoundedCornerShape(12.dp)
+                )
+                .padding(12.dp)
+            ) {
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                  text = when {
+                    isFolderUnlocked -> "🔓 Unlocked & Active — Full Access"
+                    isFolderPending -> "⏳ Payment Verification Pending"
+                    else -> "🔒 Preview Mode — Content Locked"
+                  },
+                  fontSize = 12.5.sp,
+                  fontWeight = FontWeight.Black,
+                  color = when {
+                    isFolderUnlocked -> Emerald900
+                    isFolderPending -> Amber700
+                    else -> Slate900
+                  }
+                )
+                Text(
+                  text = when {
+                    isFolderUnlocked -> "Your $category course is active. You can attempt every mock test inside this folder."
+                    isFolderPending -> "You can preview what is inside. Tests will unlock automatically once faculty verifies your payment."
+                    else -> "You can view every mock test included below. Complete payment for $category to unlock and start the tests."
+                  },
+                  fontSize = 11.5.sp,
+                  color = Slate700
+                )
+              }
+            }
+          }
+
+          if (!isFolderUnlocked || isTeacher) {
+            Button(
+              onClick = { onUnlockCategory(if (upperCategory == "ALL") "ALL" else upperCategory) },
+              colors = ButtonDefaults.buttonColors(
+                containerColor = if (isTeacher) Color(0xFFECFDF5) else if (isFolderPending) Amber400 else Emerald700
+              ),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("folder_view_course_btn")
+            ) {
+              Text(
+                text = when {
+                  isTeacher -> if (category == "ALL") "💳 View Course Fees & Discounts" else "💳 View $category Course Price & Offers"
+                  isFolderPending -> "⏳ View Pending $category Order →"
+                  upperCategory == "ALL" -> "🔒 Unlock Exam Courses & Prices →"
+                  else -> "🔒 Unlock $category Course Now →"
+                },
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Black,
+                color = if (isTeacher) Emerald700 else if (isFolderPending) Slate900 else Color.White
+              )
+            }
           }
         }
       }
     }
 
-    // List of Mock Cards
+    // List of Mock Cards (always visible as preview; locked for unpaid students)
     items(filteredTests, key = { it.id }) { test ->
+      val testCat = test.category.uppercase()
+      val testLocked = !isTeacher && testCat !in unlockedCategories
+      val testPending = testLocked && testCat in pendingCategories
       MockTestItemCard(
         test = test,
-        onAttempt = { onAttemptTest(test) }
+        isLocked = testLocked,
+        isPending = testPending,
+        onAttempt = {
+          if (testLocked) onUnlockCategory(testCat) else onAttemptTest(test)
+        }
       )
     }
   }
@@ -172,7 +249,9 @@ fun FolderDetailScreen(
 fun MockTestItemCard(
   test: ExamTest,
   onAttempt: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  isLocked: Boolean = false,
+  isPending: Boolean = false
 ) {
   Card(
     modifier = modifier
@@ -263,13 +342,35 @@ fun MockTestItemCard(
         Box(
           modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFFECFDF5))
-            .border(1.dp, Color(0xFFA7F3D0), RoundedCornerShape(6.dp))
+            .background(
+              when {
+                isPending -> Color(0xFFFFFBEB)
+                isLocked -> Color(0xFFF1F5F9)
+                else -> Color(0xFFECFDF5)
+              }
+            )
+            .border(
+              1.dp,
+              when {
+                isPending -> Amber400
+                isLocked -> Slate400.copy(alpha = 0.5f)
+                else -> Color(0xFFA7F3D0)
+              },
+              RoundedCornerShape(6.dp)
+            )
             .padding(horizontal = 8.dp, vertical = 2.dp)
         ) {
           Text(
-            text = "+${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} / -${PdfMockGeneratorService.formatNum(test.marksPerWrong)} Mark",
-            color = Emerald700,
+            text = when {
+              isPending -> "⏳ Pending Approval"
+              isLocked -> "🔒 Locked"
+              else -> "+${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} / -${PdfMockGeneratorService.formatNum(test.marksPerWrong)} Mark"
+            },
+            color = when {
+              isPending -> Amber700
+              isLocked -> Slate700
+              else -> Emerald700
+            },
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold
           )
@@ -284,13 +385,24 @@ fun MockTestItemCard(
           .fillMaxWidth()
           .height(44.dp)
           .testTag("attempt_test_btn_${test.id}"),
-        colors = ButtonDefaults.buttonColors(containerColor = Purple800),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = when {
+            isPending -> Amber700
+            isLocked -> Slate700
+            else -> Purple800
+          }
+        ),
         shape = RoundedCornerShape(12.dp)
       ) {
         Text(
-          text = "Attempt Mock Test  →",
+          text = when {
+            isPending -> "⏳ Verification Pending — View Order"
+            isLocked -> "🔒 Unlock ${test.category.uppercase()} to Attempt  →"
+            else -> "Attempt Mock Test  →"
+          },
           fontWeight = FontWeight.Bold,
-          fontSize = 13.sp
+          fontSize = 13.sp,
+          color = Color.White
         )
       }
     }

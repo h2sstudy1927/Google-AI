@@ -116,3 +116,109 @@ test("Authenticated user: Can read exam categories catalog", async () => {
     shortCode: "OPSC"
   }));
 });
+
+const HASH_A = "a".repeat(64);
+const HASH_B = "b".repeat(64);
+
+test("Mobile accounts: create with valid SHA-256 hash and exact get works, list is blocked", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ref = unauthDb.collection("mobile_accounts").doc("7077939820");
+
+  await assertSucceeds(ref.set({
+    mobile: "7077939820",
+    name: "H2S Aspirant",
+    district: "Kalahandi",
+    role: "student",
+    requestedRole: "student",
+    isApproved: true,
+    isAdmin: false,
+    passwordHash: HASH_A,
+    createdAt: new Date(Date.now() - 1000),
+    updatedAt: new Date(Date.now() - 1000)
+  }));
+
+  await assertSucceeds(ref.get());
+  await assertFails(unauthDb.collection("mobile_accounts").get());
+});
+
+test("Mobile accounts: blocks plaintext passwords, reserved developer mobile, and admin escalation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  // Plaintext password rejected
+  await assertFails(unauthDb.collection("mobile_accounts").doc("7077939821").set({
+    mobile: "7077939821",
+    name: "Bad Hash User",
+    district: "Cuttack",
+    role: "student",
+    requestedRole: "student",
+    isApproved: true,
+    isAdmin: false,
+    passwordHash: "plain1234"
+  }));
+
+  // Developer number reserved
+  await assertFails(unauthDb.collection("mobile_accounts").doc("8327777148").set({
+    mobile: "8327777148",
+    name: "Spoof Dev",
+    district: "Kalahandi",
+    role: "student",
+    requestedRole: "student",
+    isApproved: true,
+    isAdmin: false,
+    passwordHash: HASH_A
+  }));
+
+  // Admin escalation rejected
+  await assertFails(unauthDb.collection("mobile_accounts").doc("7077939822").set({
+    mobile: "7077939822",
+    name: "Escalator",
+    district: "Puri",
+    role: "developer",
+    requestedRole: "student",
+    isApproved: true,
+    isAdmin: true,
+    passwordHash: HASH_A
+  }));
+});
+
+test("Mobile accounts: password update requires matching prevPasswordHash and prevents role escalation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ref = unauthDb.collection("mobile_accounts").doc("7077939820");
+
+  await assertSucceeds(ref.set({
+    mobile: "7077939820",
+    name: "H2S Aspirant",
+    district: "Kalahandi",
+    role: "student",
+    requestedRole: "student",
+    isApproved: true,
+    isAdmin: false,
+    passwordHash: HASH_A,
+    createdAt: new Date(Date.now() - 2000),
+    updatedAt: new Date(Date.now() - 2000)
+  }));
+
+  // Wrong current password hash fails
+  await assertFails(ref.update({
+    passwordHash: HASH_B,
+    prevPasswordHash: "c".repeat(64),
+    updatedAt: new Date(Date.now() - 1000)
+  }));
+
+  // Role escalation on update fails
+  await assertFails(ref.update({
+    role: "developer",
+    isAdmin: true,
+    passwordHash: HASH_B,
+    prevPasswordHash: HASH_A,
+    updatedAt: new Date(Date.now() - 1000)
+  }));
+
+  // Valid password update succeeds
+  await assertSucceeds(ref.update({
+    passwordHash: HASH_B,
+    prevPasswordHash: HASH_A,
+    updatedAt: new Date(Date.now() - 1000)
+  }));
+});
+

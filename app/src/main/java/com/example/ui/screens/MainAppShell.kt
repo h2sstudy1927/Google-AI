@@ -168,6 +168,55 @@ fun MainAppShell(
   val pendingReqCount = approvalRequests.count { it.status == "pending" }
   val isExamMode = currentScreen is Screen.ExamHall || currentScreen is Screen.ExamInstructions
 
+  val studentMobile = currentUser?.mobile.orEmpty()
+  val studentOrdersFlow = androidx.compose.runtime.remember(studentMobile) {
+    if (studentMobile.isNotBlank()) {
+      coursePaymentViewModel.observeStudentOrders(studentMobile)
+    } else {
+      kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+  }
+  val studentOrders by studentOrdersFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+  val nowMs = System.currentTimeMillis()
+  val unlockedCategories = androidx.compose.runtime.remember(studentOrders, nowMs, isDeveloperWindow) {
+    if (isDeveloperWindow) {
+      examCategories.map { it.id.uppercase() }.toSet()
+    } else {
+      studentOrders
+        .filter {
+          it.status == com.example.data.local.CourseOrderEntity.ORDER_STATUS_APPROVED &&
+            (it.expiresAt == null || it.expiresAt > nowMs)
+        }
+        .map { it.categoryId.uppercase() }
+        .toSet()
+    }
+  }
+  val pendingCategories = androidx.compose.runtime.remember(studentOrders, unlockedCategories, isDeveloperWindow) {
+    if (isDeveloperWindow) {
+      emptySet()
+    } else {
+      studentOrders
+        .filter { it.status == com.example.data.local.CourseOrderEntity.ORDER_STATUS_PENDING }
+        .map { it.categoryId.uppercase() }
+        .filter { it !in unlockedCategories }
+        .toSet()
+    }
+  }
+  val tryAttemptTest: (com.example.data.model.ExamTest) -> Unit = { test ->
+    val cat = test.category.uppercase()
+    if (isDeveloperWindow || cat in unlockedCategories) {
+      viewModel.openExamInstructions(test)
+    } else {
+      val msg = if (cat in pendingCategories) {
+        "Your $cat payment is pending verification. Tests unlock after approval."
+      } else {
+        "Locked! Complete payment for $cat to unlock this mock test."
+      }
+      viewModel.showToast(msg)
+      viewModel.navigateTo(Screen.CourseStore(cat))
+    }
+  }
+
   val rememberedMobile by viewModel.rememberedMobile.collectAsStateWithLifecycle()
   val rememberedPassword by viewModel.rememberedPassword.collectAsStateWithLifecycle()
   var showLogoutConfirmDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -543,7 +592,7 @@ fun MainAppShell(
             pendingApprovalsCount = pendingReqCount,
             isLiveBroadcasting = isLiveBroadcasting,
             onSelectCategory = { cat -> viewModel.openFolder(cat) },
-            onAttemptTest = { test -> viewModel.openExamInstructions(test) },
+            onAttemptTest = tryAttemptTest,
             onOpenLiveClass = { viewModel.navigateTo(Screen.LiveClass) },
             onOpenAiMentor = { viewModel.navigateTo(Screen.AiMentor) },
             onOpenCreateMock = { cat -> viewModel.openCreateMockForCategory(cat) },
@@ -556,7 +605,9 @@ fun MainAppShell(
             pendingOrdersCount = pendingOrdersCount,
             onOpenCourseStore = { cat -> viewModel.navigateTo(Screen.CourseStore(cat)) },
             onOpenCourseManager = { viewModel.navigateTo(Screen.CourseManager(initialTab = 0)) },
-            onOpenPaymentSettings = { viewModel.navigateTo(Screen.CourseManager(initialTab = 2)) }
+            onOpenPaymentSettings = { viewModel.navigateTo(Screen.CourseManager(initialTab = 2)) },
+            unlockedCategories = unlockedCategories,
+            pendingCategories = pendingCategories
           )
         }
 
@@ -566,27 +617,45 @@ fun MainAppShell(
             tests = allTests,
             isTeacher = isTeacherOrAdmin,
             onBack = { viewModel.navigateTo(Screen.Home) },
-            onAttemptTest = { test -> viewModel.openExamInstructions(test) },
+            onAttemptTest = tryAttemptTest,
             onOpenCreateMock = { viewModel.navigateTo(Screen.CreateMock) },
-            onOpenCourseStore = { cat -> viewModel.navigateTo(Screen.CourseStore(cat)) }
+            onOpenCourseStore = { cat -> viewModel.navigateTo(Screen.CourseStore(cat)) },
+            unlockedCategories = unlockedCategories,
+            pendingCategories = pendingCategories,
+            onUnlockCategory = { cat -> viewModel.navigateTo(Screen.CourseStore(cat)) }
           )
         }
 
         is Screen.ExamInstructions -> {
           activeTest?.let { test ->
-            ExamInstructionsScreen(
-              test = test,
-              selectedLanguage = selectedLanguage,
-              onSelectLanguage = { lang -> viewModel.setSelectedLanguage(lang) },
-              onStartExam = { viewModel.startExam(test) },
-              onBack = { viewModel.navigateTo(Screen.FolderDetail(selectedCategory)) }
-            )
+            val cat = test.category.uppercase()
+            if (isDeveloperWindow || cat in unlockedCategories) {
+              ExamInstructionsScreen(
+                test = test,
+                selectedLanguage = selectedLanguage,
+                onSelectLanguage = { lang -> viewModel.setSelectedLanguage(lang) },
+                onStartExam = { viewModel.startExam(test) },
+                onBack = { viewModel.navigateTo(Screen.FolderDetail(selectedCategory)) }
+              )
+            } else {
+              LaunchedEffect(test.id) {
+                viewModel.showToast("Locked! Complete payment for $cat to unlock this mock test.")
+                viewModel.navigateTo(Screen.CourseStore(cat))
+              }
+            }
           }
         }
 
         is Screen.ExamHall -> {
           activeTest?.let { test ->
-            ExamHallScreen(
+            val cat = test.category.uppercase()
+            if (!isDeveloperWindow && cat !in unlockedCategories) {
+              LaunchedEffect(test.id) {
+                viewModel.showToast("Locked! Complete payment for $cat to unlock this mock test.")
+                viewModel.navigateTo(Screen.CourseStore(cat))
+              }
+            } else {
+              ExamHallScreen(
               test = test,
               questionIndex = currentQuestionIndex,
               selectedOptionIndex = selectedOptionIndex,
@@ -621,6 +690,7 @@ fun MainAppShell(
               sectionSecondsRemaining = sectionSecondsRemaining,
               expiredSections = expiredSections
             )
+            }
           }
         }
 

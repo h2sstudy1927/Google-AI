@@ -122,7 +122,56 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // 8. Default deny all other paths
+    function isValidMobileAccountCreate(data, mobileId) {
+      return data.keys().hasOnly([
+               'mobile', 'name', 'district', 'role', 'requestedRole',
+               'isApproved', 'isAdmin', 'passwordHash', 'createdAt', 'updatedAt'
+             ]) &&
+             data.mobile == mobileId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.district is string && data.district.size() >= 1 && data.district.size() <= 60 &&
+             data.role == 'student' &&
+             data.isAdmin == false &&
+             data.requestedRole in ['student', 'teacher'] &&
+             data.isApproved is bool && data.isApproved == (data.requestedRole != 'teacher') &&
+             data.passwordHash is string && data.passwordHash.matches('^[0-9a-f]{64}$') &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidMobileAccountUpdate(data, prev, mobileId) {
+      return data.keys().hasOnly([
+               'mobile', 'name', 'district', 'role', 'requestedRole',
+               'isApproved', 'isAdmin', 'passwordHash', 'prevPasswordHash', 'createdAt', 'updatedAt'
+             ]) &&
+             data.mobile == prev.mobile && data.mobile == mobileId &&
+             data.role == prev.role &&
+             data.isAdmin == prev.isAdmin &&
+             data.isApproved == prev.isApproved &&
+             data.requestedRole == prev.requestedRole &&
+             (!('createdAt' in prev) || data.createdAt == prev.createdAt) &&
+             data.prevPasswordHash is string && data.prevPasswordHash == prev.passwordHash &&
+             data.passwordHash is string && data.passwordHash.matches('^[0-9a-f]{64}$') &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.district is string && data.district.size() >= 1 && data.district.size() <= 60 &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // 8. Cross-device mobile-number accounts (exact-key get only, listing blocked, hashed passwords only)
+    match /mobile_accounts/{mobile} {
+      allow list: if false;
+      allow get: if mobile.matches('^[0-9]{10}$');
+      allow create: if mobile.matches('^[0-9]{10}$') &&
+                       mobile != '8327777148' &&
+                       isValidMobileAccountCreate(request.resource.data, mobile);
+      allow update: if isAdmin() || (
+                       mobile.matches('^[0-9]{10}$') &&
+                       isValidMobileAccountUpdate(request.resource.data, resource.data, mobile)
+                     );
+      allow delete: if isAdmin();
+    }
+
+    // 9. Default deny all other paths
     match /{document=**} {
       allow read, write: if false;
     }

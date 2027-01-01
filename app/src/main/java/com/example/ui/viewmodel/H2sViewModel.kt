@@ -333,9 +333,46 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
       _currentScreen.value = if (activeSession != null) Screen.Home else Screen.Auth
       _isSessionReady.value = true
 
+      // Quietly ensure an existing logged-in student account is backed up to cloud for cross-device login
+      if (activeSession != null && activeSession.mobile != "8327777148" && activeSession.mobile.matches(Regex("^[0-9]{10}$"))) {
+        viewModelScope.launch {
+          syncExistingLocalUserToCloud(activeSession.mobile)
+        }
+      }
+
       repository.getCurrentSession().collect { session ->
         _currentUser.value = session
       }
+    }
+  }
+
+  private suspend fun syncExistingLocalUserToCloud(mobile: String) {
+    if (mobile == "8327777148" || !mobile.matches(Regex("^[0-9]{10}$"))) return
+    try {
+      val existingCloud = firestoreSyncRepo.getMobileAccount(mobile)
+      if (existingCloud.isSuccess && existingCloud.getOrNull() == null) {
+        val local = repository.getLocalUserByMobile(mobile) ?: return
+        if (local.password.isBlank()) return
+        val passwordHash = if (local.password.matches(Regex("^[0-9a-f]{64}$"))) {
+          local.password
+        } else {
+          SecurityManager.hashPassword(local.password)
+        }
+        firestoreSyncRepo.createMobileAccount(
+          mobile = local.mobile,
+          name = local.name,
+          district = local.district,
+          requestedRole = if (local.role == "teacher") "teacher" else "student",
+          passwordHash = passwordHash
+        )
+        if (local.password != passwordHash) {
+          repository.updateLocalPasswordHash(local.mobile, passwordHash)
+        }
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w("H2sViewModel", "Background account sync skipped: ${e.message}")
     }
   }
 
@@ -1144,24 +1181,74 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
+    val cleanMobile = mobile.trim()
     viewModelScope.launch {
-      val res = repository.authenticateStudent(mobile, password)
-      res.onSuccess { user ->
-        SecurityManager.clearFailedLogins(getApplication(), mobile)
+      // Check cloud first for student mobile numbers so logins work across tablet, phone, and web
+      val cloudLookup = if (cleanMobile != "8327777148" && cleanMobile.matches(Regex("^[0-9]{10}$"))) {
+        firestoreSyncRepo.getMobileAccount(cleanMobile)
+      } else {
+        null
+      }
+      val cloudAccount = cloudLookup?.getOrNull()
+
+      if (cloudAccount != null) {
+        if (password.isBlank() || !SecurityManager.verifyPassword(password, cloudAccount.passwordHash)) {
+          val failedCount = SecurityManager.recordFailedLogin(getApplication(), cleanMobile)
+          val errorMsg = if (failedCount >= SecurityManager.MAX_FAILED_ATTEMPTS) {
+            "Too many failed login attempts ($failedCount/${SecurityManager.MAX_FAILED_ATTEMPTS}). Account locked for 2 minutes."
+          } else {
+            "Incorrect password for +91 $cleanMobile. If you created this account on another device, enter the password set there. (Attempt $failedCount/${SecurityManager.MAX_FAILED_ATTEMPTS})"
+          }
+          onError(errorMsg)
+          return@launch
+        }
+        val user = repository.signInFromCloud(cloudAccount)
+        SecurityManager.clearFailedLogins(getApplication(), cleanMobile)
         _currentUser.value = user
-        authPrefs.edit().putString("active_session_mobile", mobile).apply()
+        authPrefs.edit().putString("active_session_mobile", cleanMobile).apply()
         if (remember) {
           authPrefs.edit()
-            .putString("remembered_mobile", mobile)
+            .putString("remembered_mobile", cleanMobile)
             .putString("remembered_password", password)
             .apply()
-          rememberedMobile.value = mobile
+          rememberedMobile.value = cleanMobile
           rememberedPassword.value = password
         }
         showToast("Welcome back, ${user.name}!")
         onSuccess()
+        return@launch
+      }
+
+      // Fallback to local Room check (e.g., developer account, offline, or first-time cloud upload)
+      val res = repository.authenticateStudent(cleanMobile, password)
+      res.onSuccess { user ->
+        SecurityManager.clearFailedLogins(getApplication(), cleanMobile)
+        _currentUser.value = user
+        authPrefs.edit().putString("active_session_mobile", cleanMobile).apply()
+        if (remember) {
+          authPrefs.edit()
+            .putString("remembered_mobile", cleanMobile)
+            .putString("remembered_password", password)
+            .apply()
+          rememberedMobile.value = cleanMobile
+          rememberedPassword.value = password
+        }
+        // If cloud lookup succeeded with null (account not yet uploaded), save it to cloud now
+        if (cloudLookup?.isSuccess == true && cleanMobile != "8327777148" && password.isNotBlank()) {
+          val hash = SecurityManager.hashPassword(password)
+          firestoreSyncRepo.createMobileAccount(
+            mobile = user.mobile,
+            name = user.name,
+            district = user.district,
+            requestedRole = if (user.role == "teacher") "teacher" else "student",
+            passwordHash = hash
+          )
+          repository.updateLocalPasswordHash(user.mobile, hash)
+        }
+        showToast("Welcome back, ${user.name}!")
+        onSuccess()
       }.onFailure { ex ->
-        val failedCount = SecurityManager.recordFailedLogin(getApplication(), mobile)
+        val failedCount = SecurityManager.recordFailedLogin(getApplication(), cleanMobile)
         val errorMsg = if (failedCount >= SecurityManager.MAX_FAILED_ATTEMPTS) {
           "Too many failed login attempts ($failedCount/${SecurityManager.MAX_FAILED_ATTEMPTS}). Account locked for 2 minutes to protect student profile."
         } else {
@@ -1186,22 +1273,48 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
     onSuccess: () -> Unit,
     onError: (String) -> Unit = {}
   ) {
+    val cleanMobile = mobile.trim()
+    val cleanName = name.trim()
     viewModelScope.launch {
-      val res = repository.registerStudent(name, mobile, district, role, password)
+      // Prevent creating duplicate accounts across devices
+      if (cleanMobile != "8327777148" && cleanMobile.matches(Regex("^[0-9]{10}$"))) {
+        val cloudCheck = firestoreSyncRepo.getMobileAccount(cleanMobile)
+        val existingCloud = cloudCheck.getOrNull()
+        if (existingCloud != null) {
+          onError("Mobile +91 $cleanMobile is already registered. Please switch to Log In and enter your password.")
+          return@launch
+        }
+        if (password.isNotBlank()) {
+          val passwordHash = SecurityManager.hashPassword(password)
+          val cloudCreate = firestoreSyncRepo.createMobileAccount(
+            mobile = cleanMobile,
+            name = cleanName,
+            district = district,
+            requestedRole = role,
+            passwordHash = passwordHash
+          )
+          if (cloudCreate.isFailure && cloudCreate.exceptionOrNull()?.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true) {
+            onError("Mobile +91 $cleanMobile is already registered in the cloud. Please switch to Log In.")
+            return@launch
+          }
+        }
+      }
+
+      val res = repository.registerStudent(cleanName, cleanMobile, district, role, password)
       res.onSuccess { user ->
         _currentUser.value = user
         authPrefs.edit()
-          .putString("active_session_mobile", mobile)
-          .putString("remembered_mobile", mobile)
+          .putString("active_session_mobile", cleanMobile)
+          .putString("remembered_mobile", cleanMobile)
           .putString("remembered_password", password)
           .apply()
-        rememberedMobile.value = mobile
+        rememberedMobile.value = cleanMobile
         rememberedPassword.value = password
 
         if (role == "teacher") {
           showToast("Teacher request submitted for admin approval! Candidate access granted.")
         } else {
-          showToast("Welcome to H2S STUDY, ${user.name}!")
+          showToast("Account saved & synced across devices! Welcome, ${user.name}!")
         }
         onSuccess()
       }.onFailure { ex ->
