@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,12 +48,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CourseEntity
 import com.example.data.local.CourseOrderEntity
@@ -511,64 +516,169 @@ private fun CourseCheckoutDialog(
           PriceLine("Total Payable", PaymentHelper.formatInr(pricing.finalPrice), Purple900, bold = true)
         }
 
-        if (hasUpiConfigured) {
-          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-              text = "Step 1: Pay ${PaymentHelper.formatInr(pricing.finalPrice)} via UPI",
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              color = Slate900
-            )
-            Button(
-              onClick = {
-                val res = PaymentHelper.launchUpiApp(
-                  context = context,
-                  upiId = settings.upiId,
-                  payeeName = settings.payeeName,
-                  amount = pricing.finalPrice,
-                  transactionNote = "${course.categoryId} - ${currentUser.mobile}",
-                  orderId = "H2S${System.currentTimeMillis()}"
-                )
-                res.onFailure { onShowToast(it.localizedMessage ?: "No UPI app installed.") }
-              },
-              colors = ButtonDefaults.buttonColors(containerColor = Emerald700),
-              shape = RoundedCornerShape(12.dp),
-              modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("launch_upi_pay_btn")
-            ) {
-              Text("Open GPay / PhonePe / Paytm →", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Step 1: Pay ${PaymentHelper.formatInr(pricing.finalPrice)} via QR Code or UPI App",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Slate900
+          )
 
-            OutlinedButton(
-              onClick = {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("H2S UPI ID", settings.upiId))
-                onShowToast("Copied UPI ID: ${settings.upiId}")
-              },
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-            ) {
-              Text("Copy UPI ID: ${settings.upiId}", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Purple800)
-            }
-          }
-        } else {
-          Box(
+          // Institute QR Code Card (Always visible so students can scan & pay directly)
+          Column(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(10.dp))
-              .background(Color(0xFFFFFBEB))
-              .border(1.dp, Amber400, RoundedCornerShape(10.dp))
-              .padding(10.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(Color(0xFFF8FAFC))
+              .border(1.dp, Slate200, RoundedCornerShape(14.dp))
+              .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
             Text(
-              text = "The institute has not configured its UPI ID yet. Please ask faculty to set their UPI ID in Developer Studio → Courses & Payments → UPI Setup.",
-              fontSize = 11.5.sp,
-              color = Amber700
+              text = "Scan & Pay with any UPI App",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.ExtraBold,
+              color = Purple900
             )
+            Box(
+              modifier = Modifier
+                .fillMaxWidth(0.78f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.Black)
+                .border(2.dp, Purple200, RoundedCornerShape(12.dp))
+                .padding(8.dp),
+              contentAlignment = Alignment.Center
+            ) {
+              Image(
+                painter = painterResource(id = R.drawable.upi_qr_h2s),
+                contentDescription = "H2S STUDY Official UPI QR Code",
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(8.dp))
+                  .testTag("checkout_qr_image")
+              )
+            }
+            Text(
+              text = "Pay exact amount ${PaymentHelper.formatInr(pricing.finalPrice)} to ${settings.payeeName.ifBlank { "H2S STUDY" }}",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = Slate700,
+              textAlign = TextAlign.Center
+            )
+          }
+
+          if (hasUpiConfigured) {
+            Text(
+              text = "Or tap a UPI app to open directly:",
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.Bold,
+              color = Slate700
+            )
+            val appRows = remember { PaymentHelper.SUPPORTED_UPI_APPS.chunked(2) }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              appRows.forEach { rowApps ->
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                  rowApps.forEach { appOption ->
+                    val btnColor = when (appOption.id) {
+                      "phonepe" -> Color(0xFF5F259F)
+                      "gpay" -> Color(0xFF1A73E8)
+                      "paytm" -> Color(0xFF00BAF2)
+                      "bhim" -> Color(0xFF00796B)
+                      "amazon" -> Color(0xFFFF9900)
+                      else -> Emerald700
+                    }
+                    val textColor = if (appOption.id == "amazon" || appOption.id == "paytm") Color(0xFF0F172A) else Color.White
+                    Button(
+                      onClick = {
+                        val res = PaymentHelper.launchUpiApp(
+                          context = context,
+                          upiId = settings.upiId,
+                          payeeName = settings.payeeName,
+                          amount = pricing.finalPrice,
+                          transactionNote = "${course.categoryId} - ${currentUser.mobile}",
+                          orderId = "H2S${System.currentTimeMillis()}",
+                          appOption = appOption
+                        )
+                        res.onFailure { onShowToast(it.localizedMessage ?: "Could not open ${appOption.label}. Scan QR code above.") }
+                      },
+                      colors = ButtonDefaults.buttonColors(containerColor = btnColor),
+                      shape = RoundedCornerShape(10.dp),
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                      modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("launch_upi_${appOption.id}_btn")
+                    ) {
+                      Text(
+                        text = appOption.label,
+                        color = textColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        maxLines = 1
+                      )
+                    }
+                  }
+                  if (rowApps.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                  }
+                }
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              OutlinedButton(
+                onClick = {
+                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  cm.setPrimaryClip(ClipData.newPlainText("H2S UPI ID", settings.upiId))
+                  onShowToast("Copied UPI ID: ${settings.upiId}")
+                },
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 48.dp)
+              ) {
+                Text("Copy UPI ID", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Purple800)
+              }
+              OutlinedButton(
+                onClick = {
+                  val amtStr = if (pricing.finalPrice % 1.0 == 0.0) pricing.finalPrice.toInt().toString() else String.format(java.util.Locale.US, "%.2f", pricing.finalPrice)
+                  val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  cm.setPrimaryClip(ClipData.newPlainText("Amount", amtStr))
+                  onShowToast("Copied amount: ₹$amtStr")
+                },
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 48.dp)
+              ) {
+                Text("Copy ₹${pricing.finalPrice.toInt()}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Purple800)
+              }
+            }
+          } else {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFFFFBEB))
+                .border(1.dp, Amber400, RoundedCornerShape(10.dp))
+                .padding(10.dp)
+            ) {
+              Text(
+                text = "Scan the QR code above to pay. Faculty can also add a UPI ID in Developer Studio → Payment Settings to enable direct UPI app buttons.",
+                fontSize = 11.sp,
+                color = Amber700
+              )
+            }
           }
         }
 

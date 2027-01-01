@@ -67,9 +67,25 @@ object PaymentHelper {
       .build()
   }
 
+  data class UpiAppOption(
+    val id: String,
+    val label: String,
+    val packageName: String?
+  )
+
+  val SUPPORTED_UPI_APPS: List<UpiAppOption> = listOf(
+    UpiAppOption("phonepe", "PhonePe", "com.phonepe.app"),
+    UpiAppOption("gpay", "Google Pay", "com.google.android.apps.nbu.paisa.user"),
+    UpiAppOption("paytm", "Paytm", "net.one97.paytm"),
+    UpiAppOption("bhim", "BHIM", "in.org.npci.upiapp"),
+    UpiAppOption("amazon", "Amazon Pay", "in.amazon.mShop.android.shopping"),
+    UpiAppOption("any", "Any UPI App", null)
+  )
+
   /**
-   * Launches an installed UPI app (GPay, PhonePe, Paytm, BHIM, etc.).
-   * Returns Result.success(true) if chooser opened, or failure if no UPI app / invalid URI.
+   * Launches a specific installed UPI app by package (PhonePe, GPay, Paytm, BHIM, Amazon Pay)
+   * or opens the system chooser for "Any UPI App". Falls back to the generic chooser if the
+   * targeted app isn't installed.
    */
   fun launchUpiApp(
     context: Context,
@@ -77,10 +93,27 @@ object PaymentHelper {
     payeeName: String,
     amount: Double,
     transactionNote: String,
-    orderId: String
+    orderId: String,
+    appOption: UpiAppOption? = null
   ): Result<Unit> {
     val uri = buildUpiPaymentUri(upiId, payeeName, amount, transactionNote, orderId)
       ?: return Result.failure(IllegalArgumentException("Invalid UPI ID or payment amount."))
+    val targetPkg = appOption?.packageName
+    if (!targetPkg.isNullOrBlank()) {
+      val targetedIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        setPackage(targetPkg)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      try {
+        context.startActivity(targetedIntent)
+        return Result.success(Unit)
+      } catch (_: Exception) {
+        // Targeted app not installed — report clearly so student can scan QR or pick another app
+        return Result.failure(
+          IllegalStateException("${appOption.label} is not installed on this device. Try another UPI app or scan the QR code below.")
+        )
+      }
+    }
     return try {
       val intent = Intent(Intent.ACTION_VIEW, uri).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -90,8 +123,10 @@ object PaymentHelper {
       }
       context.startActivity(chooser)
       Result.success(Unit)
-    } catch (e: Exception) {
-      Result.failure(IllegalStateException("No UPI payment app found on this device. You can pay manually to $upiId and submit your UTR below."))
+    } catch (_: Exception) {
+      Result.failure(
+        IllegalStateException("No UPI app opened automatically. Please scan the QR code below or pay manually to $upiId.")
+      )
     }
   }
 }

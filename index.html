@@ -641,17 +641,30 @@
       };
     };
 
-    const buildUpiUri = ({ upiId, payeeName, amount, note }) => {
+    const H2S_UPI_QR_SRC = './public/assets/aistudio/IMG_20270102_001345_225_f6052260.jpg';
+    const buildUpiQuery = ({ upiId, payeeName, amount, note }) => {
       const cleanUpi = String(upiId || '').trim();
       if (!isValidUpiId(cleanUpi)) return null;
-      const params = new URLSearchParams({
-        pa: cleanUpi,
-        pn: String(payeeName || 'H2S STUDY').trim(),
-        am: Math.max(0, Number(amount) || 0).toFixed(2),
-        cu: 'INR',
-        tn: String(note || 'H2S STUDY Course Fee').trim().slice(0, 60)
-      });
-      return 'upi://pay?' + params.toString();
+      const enc = encodeURIComponent;
+      const amt = Math.max(0, Number(amount) || 0).toFixed(2);
+      const pn = String(payeeName || 'H2S STUDY').trim().slice(0, 60);
+      const tn = String(note || 'H2S STUDY Course Fee').trim().slice(0, 60);
+      return `pa=${enc(cleanUpi)}&pn=${enc(pn)}&am=${enc(amt)}&cu=INR&tn=${enc(tn)}`;
+    };
+    const buildUpiUri = (opts) => {
+      const q = buildUpiQuery(opts);
+      return q ? 'upi://pay?' + q : null;
+    };
+    const buildUpiAppLinks = (opts) => {
+      const q = buildUpiQuery(opts);
+      if (!q) return [];
+      return [
+        { id: 'phonepe', label: 'PhonePe', href: 'phonepe://pay?' + q, cls: 'bg-[#5F259F] hover:bg-[#4c1d80] text-white' },
+        { id: 'gpay', label: 'Google Pay', href: 'tez://upi/pay?' + q, cls: 'bg-[#1A73E8] hover:bg-[#1557B0] text-white' },
+        { id: 'paytm', label: 'Paytm', href: 'paytmmp://pay?' + q, cls: 'bg-[#00BAF2] hover:bg-[#0099C8] text-slate-950' },
+        { id: 'bhim', label: 'BHIM', href: 'bhim://pay?' + q, cls: 'bg-[#00796B] hover:bg-[#005F54] text-white' },
+        { id: 'any', label: 'Any UPI App', href: 'upi://pay?' + q, cls: 'bg-emerald-600 hover:bg-emerald-700 text-white' }
+      ];
     };
 
     function exportScorecardPdf(attempt) {
@@ -2554,15 +2567,26 @@
         [checkoutCourse, appliedCoupon]
       );
 
-      const upiUri = useMemo(() => {
-        if (!checkoutCourse || !checkoutPricing || !paymentSettings?.upiId) return null;
-        return buildUpiUri({
+      const upiAppLinks = useMemo(() => {
+        if (!checkoutCourse || !checkoutPricing || !paymentSettings?.upiId) return [];
+        return buildUpiAppLinks({
           upiId: paymentSettings.upiId,
           payeeName: paymentSettings.payeeName || 'H2S STUDY',
           amount: checkoutPricing.finalPrice,
           note: `${checkoutCourse.categoryId} Course - ${user?.mobile || ''}`
         });
       }, [checkoutCourse, checkoutPricing, paymentSettings, user]);
+
+      const copyAmount = async () => {
+        if (!checkoutPricing) return;
+        const amt = String(Math.max(0, Number(checkoutPricing.finalPrice) || 0));
+        try {
+          await navigator.clipboard.writeText(amt);
+          showToast(`Amount ₹${amt} copied!`, 'success');
+        } catch {
+          showToast(`Amount: ₹${amt}`, 'info');
+        }
+      };
 
       const openCheckout = (course) => {
         setCheckoutCourse(course);
@@ -2867,39 +2891,90 @@
                     </div>
                   )}
 
-                  {/* UPI Payment Details */}
-                  {paymentSettings?.upiId ? (
-                    <div className="rounded-xl bg-[#E6F2FA] border border-[#7CB6DE] p-4 space-y-2.5">
-                      <div className="font-black text-slate-900 text-xs uppercase tracking-wide">Step 1: Pay via UPI</div>
-                      <div className="space-y-0.5 text-slate-800">
-                        <div><strong>Payee:</strong> {paymentSettings.payeeName || 'H2S STUDY'}</div>
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span><strong>UPI ID:</strong> <span className="font-mono font-bold text-[#0B74B8]">{paymentSettings.upiId}</span></span>
-                          <button type="button" onClick={copyUpi} className="px-2.5 py-1 rounded-lg bg-white border border-[#7CB6DE] text-[#0B74B8] font-bold text-[11px]">
+                  {/* UPI QR Code & Multi-App Payment Details */}
+                  <div className="rounded-xl bg-[#E6F2FA] border border-[#7CB6DE] p-4 space-y-3">
+                    <div className="font-black text-slate-900 text-xs uppercase tracking-wide">Step 1: Scan QR Code or Choose UPI App</div>
+
+                    {/* Institute QR Code (Always visible so students can scan & pay on any device) */}
+                    <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col items-center text-center gap-2 shadow-sm">
+                      <div className="text-[11px] font-black text-purple-900 uppercase tracking-wide">
+                        Scan &amp; Pay {formatInr(checkoutPricing.finalPrice)}
+                      </div>
+                      <div className="bg-black p-2 rounded-xl border-2 border-purple-200 w-52 max-w-full">
+                        <img
+                          src={H2S_UPI_QR_SRC}
+                          alt="H2S STUDY Official UPI QR Code"
+                          className="w-full h-auto rounded-lg block"
+                        />
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        Pay to <strong>{paymentSettings?.payeeName || 'H2S STUDY'}</strong>
+                        {paymentSettings?.upiId ? (
+                          <> • <span className="font-mono font-bold text-[#0B74B8]">{paymentSettings.upiId}</span></>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <a
+                          href={H2S_UPI_QR_SRC}
+                          download="H2S_STUDY_UPI_QR.jpg"
+                          className="px-3 py-1.5 rounded-lg bg-purple-800 hover:bg-purple-900 text-white text-[11px] font-bold"
+                        >
+                          ⬇ Download QR Code
+                        </a>
+                        <button
+                          type="button"
+                          onClick={copyAmount}
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-[11px] font-bold"
+                        >
+                          Copy {formatInr(checkoutPricing.finalPrice)}
+                        </button>
+                        {paymentSettings?.upiId && (
+                          <button
+                            type="button"
+                            onClick={copyUpi}
+                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-[#7CB6DE] text-[#0B74B8] text-[11px] font-bold"
+                          >
                             Copy UPI ID
                           </button>
-                        </div>
-                        {paymentSettings.supportContact && (
-                          <div><strong>Support:</strong> {paymentSettings.supportContact}</div>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-700 leading-relaxed">
-                        {paymentSettings.paymentInstructions || DEFAULT_PAYMENT_SETTINGS.paymentInstructions}
-                      </p>
-                      {upiUri && (
-                        <a
-                          href={upiUri}
-                          className="inline-flex items-center justify-center w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm"
-                        >
-                          Open UPI App ({formatInr(checkoutPricing.finalPrice)})
-                        </a>
-                      )}
                     </div>
-                  ) : (
-                    <div className="rounded-xl bg-amber-50 border border-amber-300 p-3.5 text-amber-900 font-medium">
-                      UPI ID has not been configured by the Developer yet. Please ask faculty to add their UPI ID in Developer Studio → Payment Settings before making payment.
-                    </div>
-                  )}
+
+                    {paymentSettings?.upiId ? (
+                      <>
+                        {paymentSettings.supportContact && (
+                          <div className="text-slate-800"><strong>Support:</strong> {paymentSettings.supportContact}</div>
+                        )}
+                        <p className="text-[11px] text-slate-700 leading-relaxed">
+                          {paymentSettings.paymentInstructions || DEFAULT_PAYMENT_SETTINGS.paymentInstructions}
+                        </p>
+                        {upiAppLinks.length > 0 && (
+                          <div className="space-y-2">
+                            <div className="text-[11px] font-bold text-slate-800">Or open a UPI app directly (mobile):</div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {upiAppLinks.map(app => (
+                                <a
+                                  key={app.id}
+                                  href={app.href}
+                                  onClick={() => showToast(`Opening ${app.label}… if it doesn't open on this device, scan the QR code above.`, 'info')}
+                                  className={`inline-flex items-center justify-center py-2.5 px-2 rounded-xl font-bold text-[11.5px] shadow-sm transition ${app.cls}`}
+                                >
+                                  {app.label}
+                                </a>
+                              ))}
+                            </div>
+                            <p className="text-[10.5px] text-slate-600 leading-snug">
+                              On tablets or desktop browsers where apps don&apos;t redirect automatically, scan the QR code above with PhonePe, Google Pay, Paytm, or BHIM — or tap <strong>Download QR Code</strong> and pay from gallery inside your UPI app.
+                            </p>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-amber-900 font-medium text-[11px]">
+                        Scan the QR code above to pay. Faculty can also add a UPI ID in Developer Studio → Payment Settings to enable direct UPI app buttons.
+                      </div>
+                    )}
+                  </div>
 
                   {/* UTR Submission */}
                   <div className="space-y-1">
@@ -2925,10 +3000,7 @@
                   </button>
                   <button
                     type="submit"
-                    disabled={!paymentSettings?.upiId}
-                    className={`px-5 py-2 rounded-xl text-white text-xs font-bold shadow ${
-                      paymentSettings?.upiId ? 'bg-[#0B74B8] hover:bg-[#085C93]' : 'bg-slate-400 cursor-not-allowed'
-                    }`}
+                    className="px-5 py-2 rounded-xl text-white text-xs font-bold shadow bg-[#0B74B8] hover:bg-[#085C93]"
                   >
                     Submit Payment Order
                   </button>
