@@ -1,3 +1,17 @@
 <resources>
     <string name="app_name">H2S STUDY</string>
+    <string name="official_website_url">https://h2sstudy1927.github.io/Google-AI/</string>
+    <string name="website_link_label">H2S STUDY Website</string>
+    <string name="website_card_title">Official H2S STUDY Website</string>
+    <string name="website_card_badge">WEB PORTAL</string>
+    <string name="website_card_subtitle">Open mock tests &amp; live class portal in any browser</string>
+    <string name="open_website_action">Open Website</string>
+    <string name="copy_link_action">Copy Link</string>
+    <string name="share_link_action">Share</string>
+    <string name="open_website_auth_label">Open H2S STUDY Website ↗</string>
+    <string name="link_copied_toast">✓ %1$s copied to clipboard!</string>
+    <string name="website_open_fallback_toast">Browser unavailable. Link copied: %1$s</string>
+    <string name="website_share_subject">H2S STUDY Web Portal</string>
+    <string name="website_share_message">Practice Odisha exam mock tests &amp; attend live classes on H2S STUDY Web Portal: %1$s</string>
+    <string name="website_share_chooser">Share H2S STUDY Website</string>
 </resources>

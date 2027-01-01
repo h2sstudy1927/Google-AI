@@ -100,7 +100,11 @@ data class ExamTest(
   val durationMinutes: Int,
   val totalMarks: Int,
   val description: String,
-  val questions: List<Question>
+  val questions: List<Question>,
+  val marksPerCorrect: Double = 1.0,
+  val marksPerWrong: Double = 0.25,
+  val timingMode: String = "TOTAL", // "TOTAL" or "SECTIONAL"
+  val sectionTimings: Map<String, Int> = emptyMap() // sectionName -> duration in minutes
 )
 
 data class QuestionAttempt(
@@ -129,7 +133,9 @@ data class ExamAttemptResult(
   val accuracyPercent: Int,
   val timestamp: Long = System.currentTimeMillis(),
   val verificationId: String,
-  val questionAttempts: List<QuestionAttempt> = emptyList()
+  val questionAttempts: List<QuestionAttempt> = emptyList(),
+  val marksPerCorrect: Double = 1.0,
+  val marksPerWrong: Double = 0.25
 )
 
 data class UserSession(

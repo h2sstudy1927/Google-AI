@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ai.PdfMockGeneratorService
 import com.example.data.model.ExamTest
 import com.example.ui.theme.Emerald700
 import com.example.ui.theme.Emerald900
@@ -191,7 +192,11 @@ fun MockTestItemCard(
         }
 
         Text(
-          text = "⏱️ ${test.durationMinutes} Mins",
+          text = if (test.timingMode.equals("SECTIONAL", ignoreCase = true)) {
+            "⏱️ ${test.durationMinutes}m (Sectional)"
+          } else {
+            "⏱️ ${test.durationMinutes} Mins"
+          },
           fontSize = 12.sp,
           color = Slate400,
           fontWeight = FontWeight.SemiBold
@@ -248,7 +253,7 @@ fun MockTestItemCard(
             .padding(horizontal = 8.dp, vertical = 2.dp)
         ) {
           Text(
-            text = "+1.00 / -0.25 Mark",
+            text = "+${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} / -${PdfMockGeneratorService.formatNum(test.marksPerWrong)} Mark",
             color = Emerald700,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold

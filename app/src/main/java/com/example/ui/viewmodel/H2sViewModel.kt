@@ -54,6 +54,7 @@ sealed interface Screen {
   data object LiveClass : Screen
   data object AiMentor : Screen
   data object CreateMock : Screen
+  data object PdfAiCreator : Screen
 }
 
 data class DraftQuestion(
@@ -164,6 +165,12 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _activeSectionName = MutableStateFlow("")
   val activeSectionName: StateFlow<String> = _activeSectionName.asStateFlow()
+
+  private val _sectionSecondsRemaining = MutableStateFlow<Map<String, Int>>(emptyMap())
+  val sectionSecondsRemaining: StateFlow<Map<String, Int>> = _sectionSecondsRemaining.asStateFlow()
+
+  private val _expiredSections = MutableStateFlow<Set<String>>(emptySet())
+  val expiredSections: StateFlow<Set<String>> = _expiredSections.asStateFlow()
 
   private val _isPaletteDrawerOpen = MutableStateFlow(false)
   val isPaletteDrawerOpen: StateFlow<Boolean> = _isPaletteDrawerOpen.asStateFlow()
@@ -339,7 +346,7 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun navigateTo(screen: Screen) {
-    if (screen is Screen.CreateMock && !hasFacultyAccess()) {
+    if ((screen is Screen.CreateMock || screen is Screen.PdfAiCreator) && !hasFacultyAccess()) {
       showToast("Student Portal: Only Developer / Faculty can add mock tests.")
       return
     }
@@ -399,15 +406,55 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
       )
     }
     _cbtProgress.value = initialProgress
-    _activeSectionName.value = test.questions.firstOrNull()?.topic ?: "General"
+    val orderedSections = test.questions.map { it.topic }.distinct()
+    val firstSection = orderedSections.firstOrNull() ?: "General"
+    _activeSectionName.value = firstSection
+    _expiredSections.value = emptySet()
+
+    val isSectional = test.timingMode.equals("SECTIONAL", ignoreCase = true) && test.sectionTimings.isNotEmpty()
+    val initialSecTimers = if (isSectional) {
+      orderedSections.associateWith { sec -> (test.sectionTimings[sec] ?: 15).coerceAtLeast(1) * 60 }
+    } else {
+      emptyMap()
+    }
+    _sectionSecondsRemaining.value = initialSecTimers
+    _secondsRemaining.value = if (isSectional) {
+      initialSecTimers.values.sum()
+    } else {
+      test.durationMinutes * 60
+    }
 
     timerJob?.cancel()
     timerJob = viewModelScope.launch {
       while (_secondsRemaining.value > 0) {
         delay(1000)
         if (!_isExamPaused.value) {
-          _secondsRemaining.value -= 1
           _questionTimeSeconds.value += 1
+          if (isSectional) {
+            val activeSec = _activeSectionName.value
+            val mapNow = _sectionSecondsRemaining.value.toMutableMap()
+            val secLeft = (mapNow[activeSec] ?: 0) - 1
+            mapNow[activeSec] = secLeft.coerceAtLeast(0)
+            _sectionSecondsRemaining.value = mapNow
+            _secondsRemaining.value = mapNow.values.sum()
+
+            if (secLeft <= 0) {
+              _expiredSections.value = _expiredSections.value + activeSec
+              val nextSec = orderedSections.firstOrNull { it !in _expiredSections.value && (mapNow[it] ?: 0) > 0 }
+              if (nextSec != null) {
+                val nextFirstIdx = test.questions.indexOfFirst { it.topic == nextSec }
+                if (nextFirstIdx >= 0) {
+                  _activeSectionName.value = nextSec
+                  forceJumpToQuestion(nextFirstIdx)
+                  showToast("Time up for $activeSec! Moved to $nextSec section.")
+                }
+              } else {
+                break
+              }
+            }
+          } else {
+            _secondsRemaining.value -= 1
+          }
         }
       }
       finishExam()
@@ -499,7 +546,7 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
     _cbtProgress.value = _cbtProgress.value + (currIdx to prev.copy(isMarkedForReview = toggled))
   }
 
-  fun jumpToQuestion(targetIndex: Int) {
+  private fun forceJumpToQuestion(targetIndex: Int) {
     val test = _activeTest.value ?: return
     if (targetIndex !in test.questions.indices) return
 
@@ -521,8 +568,23 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
     _isPaletteDrawerOpen.value = false
   }
 
+  fun jumpToQuestion(targetIndex: Int) {
+    val test = _activeTest.value ?: return
+    if (targetIndex !in test.questions.indices) return
+    val targetTopic = test.questions[targetIndex].topic
+    if (test.timingMode.equals("SECTIONAL", ignoreCase = true) && targetTopic in _expiredSections.value) {
+      showToast("Section '$targetTopic' time has ended and is locked.")
+      return
+    }
+    forceJumpToQuestion(targetIndex)
+  }
+
   fun selectSection(sectionName: String) {
     val test = _activeTest.value ?: return
+    if (test.timingMode.equals("SECTIONAL", ignoreCase = true) && sectionName in _expiredSections.value) {
+      showToast("Section '$sectionName' time has ended and is locked.")
+      return
+    }
     val firstIdx = test.questions.indexOfFirst { it.topic == sectionName }
     if (firstIdx >= 0) {
       jumpToQuestion(firstIdx)
@@ -579,10 +641,10 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
     if (isCorrect) {
       _correctCount.value += 1
-      _liveScore.value += 1.0
+      _liveScore.value += test.marksPerCorrect
     } else {
       _wrongCount.value += 1
-      _liveScore.value -= 0.25
+      _liveScore.value -= test.marksPerWrong
     }
   }
 
@@ -693,8 +755,8 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
 
     val totalAnswered = computedCorrect + computedWrong
     val accuracy = if (totalAnswered > 0) (computedCorrect * 100) / totalAnswered else 0
-    val penalty = computedWrong * 0.25
-    val netScore = (computedCorrect * 1.0) - penalty
+    val penalty = computedWrong * test.marksPerWrong
+    val netScore = (computedCorrect * test.marksPerCorrect) - penalty
     _liveScore.value = netScore
     _questionAttempts.value = attempts
 
@@ -711,7 +773,9 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
       netScore = netScore,
       accuracyPercent = accuracy,
       verificationId = "H2S-OD-${Random.nextInt(1000, 9999)}",
-      questionAttempts = attempts
+      questionAttempts = attempts,
+      marksPerCorrect = test.marksPerCorrect,
+      marksPerWrong = test.marksPerWrong
     )
 
     val weakTopics = attempts.filter { !it.isCorrect && !it.isSkipped }.map { it.topic }.distinct()

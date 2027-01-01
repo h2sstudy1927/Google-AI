@@ -65,11 +65,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.util.WebsiteLinks
 import com.example.data.local.ExamCategoryEntity
 import com.example.data.model.ExamAttemptResult
 import com.example.data.model.ExamTest
@@ -121,7 +125,8 @@ fun ExamDashboardScreen(
   onOpenApprovals: () -> Unit = {},
   onOpenSecurityCenter: () -> Unit = {},
   onReviewAttempt: (() -> Unit)? = null,
-  onOpenCommunity: (() -> Unit)? = null
+  onOpenCommunity: (() -> Unit)? = null,
+  onOpenPdfAiCreator: () -> Unit = {}
 ) {
   val context = LocalContext.current
 
@@ -386,6 +391,22 @@ fun ExamDashboardScreen(
       )
     }
 
+    if (isDeveloperWindow) {
+      item(key = "tool_pdf_ai_mock") {
+        StudyToolBannerCard(
+          title = "PDF → AI Mock Test Creator",
+          subtitle = "Upload any question PDF • AI asks tab, marking & timing • Exact serial Qs & rendered equations",
+          badge = "DEV STUDIO • PDF AI",
+          iconEmoji = "📄",
+          badgeColor = Amber400,
+          gradient = listOf(Color(0xFF0F172A), Color(0xFF4C1D95)),
+          buttonText = "Upload PDF & Build Mock →",
+          onClick = onOpenPdfAiCreator,
+          testTag = "dashboard_tool_pdf_ai"
+        )
+      }
+    }
+
     item(key = "tool_whiteboard") {
       StudyToolBannerCard(
         title = if (isDeveloperWindow) "Take Live Class & Whiteboard Studio" else "Live Classroom",
@@ -443,6 +464,175 @@ fun ExamDashboardScreen(
         },
         testTag = "dashboard_tool_whatsapp"
       )
+    }
+
+    item(key = "tool_official_website") {
+      OfficialWebsiteBannerCard(
+        onShowToast = onShowToast
+      )
+    }
+  }
+}
+
+/**
+ * Direct link card for the official H2S STUDY web portal with one-tap Open, Copy, and Share actions.
+ */
+@Composable
+private fun OfficialWebsiteBannerCard(
+  onShowToast: (String) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val context = LocalContext.current
+  val websiteUrl = stringResource(R.string.official_website_url)
+
+  Card(
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(20.dp))
+      .border(1.5.dp, Cyan400.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+      .testTag("dashboard_official_website_card"),
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .background(
+          Brush.linearGradient(
+            listOf(Color(0xFF0C4A6E), Color(0xFF0B74B8), Color(0xFF1E3A8A))
+          )
+        )
+        .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(text = "🌐", fontSize = 28.sp)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(4.dp))
+              .background(Amber400)
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+          ) {
+            Text(
+              text = stringResource(R.string.website_card_badge),
+              fontSize = 9.sp,
+              fontWeight = FontWeight.Black,
+              color = Slate950
+            )
+          }
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = stringResource(R.string.website_card_title),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+          )
+          Text(
+            text = stringResource(R.string.website_card_subtitle),
+            fontSize = 11.sp,
+            color = Color.White.copy(alpha = 0.88f)
+          )
+        }
+      }
+
+      // Direct clickable URL box
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .background(Color.White.copy(alpha = 0.14f))
+          .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+          .clickable { WebsiteLinks.openInBrowser(context, websiteUrl, onShowToast) }
+          .padding(horizontal = 12.dp, vertical = 12.dp)
+          .testTag("dashboard_website_url_box")
+      ) {
+        Text(
+          text = websiteUrl,
+          fontSize = 11.5.sp,
+          fontFamily = FontFamily.Monospace,
+          fontWeight = FontWeight.SemiBold,
+          color = Color.White,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Button(
+          onClick = { WebsiteLinks.openInBrowser(context, websiteUrl, onShowToast) },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = Amber400,
+            contentColor = Slate950
+          ),
+          shape = RoundedCornerShape(10.dp),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+          modifier = Modifier
+            .weight(1.3f)
+            .height(48.dp)
+            .testTag("dashboard_open_website_btn")
+        ) {
+          Text(
+            text = "↗ ${stringResource(R.string.open_website_action)}",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1
+          )
+        }
+
+        OutlinedButton(
+          onClick = {
+            WebsiteLinks.copyToClipboard(
+              context = context,
+              label = context.getString(R.string.website_link_label),
+              text = websiteUrl,
+              onShowToast = onShowToast
+            )
+          },
+          shape = RoundedCornerShape(10.dp),
+          border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp)
+            .testTag("dashboard_copy_website_btn")
+        ) {
+          Text(
+            text = stringResource(R.string.copy_link_action),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+          )
+        }
+
+        OutlinedButton(
+          onClick = { WebsiteLinks.shareUrl(context, websiteUrl, onShowToast) },
+          shape = RoundedCornerShape(10.dp),
+          border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+          modifier = Modifier
+            .weight(0.85f)
+            .height(48.dp)
+            .testTag("dashboard_share_website_btn")
+        ) {
+          Text(
+            text = stringResource(R.string.share_link_action),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+          )
+        }
+      }
     }
   }
 }

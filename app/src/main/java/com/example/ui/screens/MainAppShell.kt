@@ -126,6 +126,8 @@ fun MainAppShell(
   // CBT Exam State
   val cbtProgress by viewModel.cbtProgress.collectAsStateWithLifecycle()
   val activeSectionName by viewModel.activeSectionName.collectAsStateWithLifecycle()
+  val sectionSecondsRemaining by viewModel.sectionSecondsRemaining.collectAsStateWithLifecycle()
+  val expiredSections by viewModel.expiredSections.collectAsStateWithLifecycle()
   val isPaletteDrawerOpen by viewModel.isPaletteDrawerOpen.collectAsStateWithLifecycle()
   val paletteTab by viewModel.paletteTab.collectAsStateWithLifecycle()
   val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
@@ -150,6 +152,7 @@ fun MainAppShell(
       is Screen.Scorecard -> viewModel.navigateTo(Screen.Home)
       is Screen.FolderDetail -> viewModel.navigateTo(Screen.Home)
       is Screen.CreateMock -> viewModel.navigateTo(Screen.Home)
+      is Screen.PdfAiCreator -> viewModel.navigateTo(Screen.Home)
       else -> viewModel.navigateTo(Screen.Home)
     }
   }
@@ -339,6 +342,7 @@ fun MainAppShell(
           Screen.LiveClass -> "live"
           Screen.AiMentor -> "ai"
           Screen.CreateMock -> "create_mock"
+          Screen.PdfAiCreator -> "pdf_ai"
           else -> "home"
         }
 
@@ -405,16 +409,16 @@ fun MainAppShell(
             )
 
             NavigationBarItem(
-              selected = activeBottomTab == "ai",
-              onClick = { viewModel.navigateTo(Screen.AiMentor) },
-              icon = { Text("🤖", fontSize = 18.sp) },
-              label = { Text("AI Mentor", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+              selected = activeBottomTab == "pdf_ai",
+              onClick = { viewModel.navigateTo(Screen.PdfAiCreator) },
+              icon = { Text("📄", fontSize = 18.sp) },
+              label = { Text("PDF AI", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
               colors = NavigationBarItemDefaults.colors(
                 indicatorColor = Amber400.copy(alpha = 0.25f),
                 selectedTextColor = Amber400,
                 unselectedTextColor = Purple200
               ),
-              modifier = Modifier.testTag("nav_item_ai")
+              modifier = Modifier.testTag("nav_item_pdf_ai")
             )
           }
         } else {
@@ -523,7 +527,8 @@ fun MainAppShell(
             onOpenSecurityCenter = { viewModel.setSecurityDialogVisible(true) },
             onReviewAttempt = { viewModel.navigateTo(Screen.Scorecard) },
             onShowToast = { msg -> viewModel.showToast(msg) },
-            onOpenCommunity = { viewModel.setCommunityDialogVisible(true) }
+            onOpenCommunity = { viewModel.setCommunityDialogVisible(true) },
+            onOpenPdfAiCreator = { viewModel.navigateTo(Screen.PdfAiCreator) }
           )
         }
 
@@ -583,7 +588,9 @@ fun MainAppShell(
               onSubmitExam = { viewModel.submitExam() },
               onExitExam = { viewModel.navigateTo(Screen.FolderDetail(selectedCategory)) },
               candidateName = currentUser?.name ?: "Aspirant",
-              candidateDistrict = currentUser?.district ?: "Odisha"
+              candidateDistrict = currentUser?.district ?: "Odisha",
+              sectionSecondsRemaining = sectionSecondsRemaining,
+              expiredSections = expiredSections
             )
           }
         }
@@ -677,6 +684,22 @@ fun MainAppShell(
           }
         }
 
+        Screen.PdfAiCreator -> {
+          if (isDeveloperWindow) {
+            PdfMockCreatorScreen(
+              categories = examCategories,
+              onBack = { viewModel.navigateTo(Screen.Home) },
+              onTestPublishedAndOpenFolder = { cat -> viewModel.openFolder(cat) },
+              onStartExamNow = { test -> viewModel.openExamInstructions(test) },
+              onShowToast = { msg -> viewModel.showToast(msg) }
+            )
+          } else {
+            LaunchedEffect(Unit) {
+              viewModel.navigateTo(Screen.Home)
+            }
+          }
+        }
+
         Screen.Auth -> {}
       }
 
@@ -762,30 +785,31 @@ fun MainAppShell(
         )
       }
     )
-    if (showLogoutConfirmDialog) {
-      androidx.compose.material3.AlertDialog(
-        onDismissRequest = { showLogoutConfirmDialog = false },
-        title = { Text("Confirm Logout", fontWeight = FontWeight.Bold) },
-        text = { Text("Are you sure you want to log out? You will stay signed in unless you choose to log out.") },
-        confirmButton = {
-          androidx.compose.material3.Button(
-            onClick = {
-              showLogoutConfirmDialog = false
-              viewModel.signOut()
-            },
-            modifier = Modifier.testTag("confirm_logout_btn")
-          ) {
-            Text("Log Out")
-          }
-        },
-        dismissButton = {
-          androidx.compose.material3.TextButton(
-            onClick = { showLogoutConfirmDialog = false }
-          ) {
-            Text("Cancel")
-          }
+  }
+
+  if (showLogoutConfirmDialog) {
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { showLogoutConfirmDialog = false },
+      title = { Text("Confirm Logout", fontWeight = FontWeight.Bold) },
+      text = { Text("Are you sure you want to log out? You will stay signed in unless you choose to log out.") },
+      confirmButton = {
+        androidx.compose.material3.Button(
+          onClick = {
+            showLogoutConfirmDialog = false
+            viewModel.signOut()
+          },
+          modifier = Modifier.testTag("confirm_logout_btn")
+        ) {
+          Text("Log Out")
         }
-      )
-    }
+      },
+      dismissButton = {
+        androidx.compose.material3.TextButton(
+          onClick = { showLogoutConfirmDialog = false }
+        ) {
+          Text("Cancel")
+        }
+      }
+    )
   }
 }

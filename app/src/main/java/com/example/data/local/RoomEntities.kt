@@ -51,7 +51,12 @@ data class MockTestEntity(
   // Offline Progress tracking fields
   val attemptsCount: Int = 0,
   val bestScore: Double? = null,
-  val lastAttemptTimestamp: Long? = null
+  val lastAttemptTimestamp: Long? = null,
+  // Custom marking & timing metadata (v4 migration)
+  val marksPerCorrect: Double = 1.0,
+  val marksPerWrong: Double = 0.25,
+  val timingMode: String = "TOTAL",
+  val sectionTimingsJson: String = "{}"
 ) {
   // Domain mapper for category compatibility
   val category: String get() = categoryId
@@ -80,6 +85,16 @@ data class MockTestEntity(
       }
     } catch (_: Exception) {}
 
+    val timingMap = mutableMapOf<String, Int>()
+    try {
+      val obj = JSONObject(sectionTimingsJson)
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val key = keys.next()
+        timingMap[key] = obj.optInt(key, 10)
+      }
+    } catch (_: Exception) {}
+
     return ExamTest(
       id = id,
       title = title,
@@ -88,7 +103,11 @@ data class MockTestEntity(
       durationMinutes = durationMinutes,
       totalMarks = totalMarks,
       description = description,
-      questions = qList
+      questions = qList,
+      marksPerCorrect = marksPerCorrect,
+      marksPerWrong = marksPerWrong,
+      timingMode = timingMode.ifBlank { "TOTAL" },
+      sectionTimings = timingMap
     )
   }
 
@@ -107,6 +126,10 @@ data class MockTestEntity(
         obj.put("explanation", q.explanation)
         array.put(obj)
       }
+      val timingJsonObj = JSONObject()
+      test.sectionTimings.forEach { (sec, mins) ->
+        timingJsonObj.put(sec, mins)
+      }
       return MockTestEntity(
         id = test.id,
         categoryId = test.category,
@@ -116,7 +139,11 @@ data class MockTestEntity(
         totalMarks = test.totalMarks,
         description = test.description,
         questionsJson = array.toString(),
-        isCustom = isCustom
+        isCustom = isCustom,
+        marksPerCorrect = test.marksPerCorrect,
+        marksPerWrong = test.marksPerWrong,
+        timingMode = test.timingMode,
+        sectionTimingsJson = timingJsonObj.toString()
       )
     }
   }
@@ -151,7 +178,9 @@ data class UserResultEntity(
   val verificationId: String,
   val questionAttemptsJson: String,
   val timeTakenSeconds: Int = 0,
-  val isPassed: Boolean = false
+  val isPassed: Boolean = false,
+  val marksPerCorrect: Double = 1.0,
+  val marksPerWrong: Double = 0.25
 ) {
   // Domain mapper for category compatibility
   val category: String get() = categoryId
@@ -193,7 +222,9 @@ data class UserResultEntity(
       accuracyPercent = accuracyPercent,
       timestamp = timestamp,
       verificationId = verificationId,
-      questionAttempts = list
+      questionAttempts = list,
+      marksPerCorrect = marksPerCorrect,
+      marksPerWrong = marksPerWrong
     )
   }
 
@@ -228,7 +259,9 @@ data class UserResultEntity(
         timestamp = res.timestamp,
         verificationId = res.verificationId,
         questionAttemptsJson = array.toString(),
-        isPassed = res.netScore > 0.0
+        isPassed = res.netScore > 0.0,
+        marksPerCorrect = res.marksPerCorrect,
+        marksPerWrong = res.marksPerWrong
       )
     }
   }

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ai.PdfMockGeneratorService
 import com.example.data.model.ExamTest
 
 @Composable
@@ -142,17 +143,23 @@ fun ExamInstructionsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
       ) {
         val sectionCount = if (sections.isNotEmpty()) sections.size else 1
+        val optionCount = test.questions.firstOrNull()?.options?.size ?: 4
+        val isSectional = test.timingMode.equals("SECTIONAL", ignoreCase = true) && test.sectionTimings.isNotEmpty()
         InstructionBullet(
-          text = "• The test contain $sectionCount sections having $totalQuestions questions."
+          text = "• The test contains $sectionCount section${if (sectionCount == 1) "" else "s"} having $totalQuestions questions."
         )
         InstructionBullet(
-          text = "• Each question has 5 options out of which only one is correct."
+          text = "• Each question has $optionCount options out of which only one is correct."
         )
         InstructionBullet(
-          text = "• You have to finish the test in ${test.durationMinutes} minutes."
+          text = if (isSectional) {
+            "• Sectional Timing applies (${test.sectionTimings.entries.joinToString { "${it.key}: ${it.value}m" }}). Total: ${test.durationMinutes} minutes."
+          } else {
+            "• You have to finish the test in ${test.durationMinutes} minutes (Total Exam Timing)."
+          }
         )
         InstructionBullet(
-          text = "• You will be awarded 1 mark for each correct answer and 0.25 will be deducted for each wrong answer."
+          text = "• You will be awarded +${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} mark(s) for each correct answer and -${PdfMockGeneratorService.formatNum(test.marksPerWrong)} will be deducted for each wrong answer."
         )
         InstructionBullet(
           text = "• There is no negative marking for the questions that you have not attempted."

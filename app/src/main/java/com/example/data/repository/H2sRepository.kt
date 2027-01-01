@@ -2,6 +2,8 @@ package com.example.data.repository
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.AppDatabase
 import com.example.data.local.ExamCategoryEntity
 import com.example.data.local.MockTestEntity
@@ -31,7 +33,7 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
     context.applicationContext,
     AppDatabase::class.java,
     "h2s_study_db"
-  ).fallbackToDestructiveMigration().build()
+  ).addMigrations(MIGRATION_3_4).fallbackToDestructiveMigration().build()
 
   private val categoryDao = database.examCategoryDao()
   private val testDao = database.mockTestDao()
@@ -453,6 +455,17 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
   }
 
   companion object {
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE mock_tests ADD COLUMN marksPerCorrect REAL NOT NULL DEFAULT 1.0")
+        db.execSQL("ALTER TABLE mock_tests ADD COLUMN marksPerWrong REAL NOT NULL DEFAULT 0.25")
+        db.execSQL("ALTER TABLE mock_tests ADD COLUMN timingMode TEXT NOT NULL DEFAULT 'TOTAL'")
+        db.execSQL("ALTER TABLE mock_tests ADD COLUMN sectionTimingsJson TEXT NOT NULL DEFAULT '{}'")
+        db.execSQL("ALTER TABLE user_results ADD COLUMN marksPerCorrect REAL NOT NULL DEFAULT 1.0")
+        db.execSQL("ALTER TABLE user_results ADD COLUMN marksPerWrong REAL NOT NULL DEFAULT 0.25")
+      }
+    }
+
     @Volatile
     private var INSTANCE: H2sRepository? = null
 

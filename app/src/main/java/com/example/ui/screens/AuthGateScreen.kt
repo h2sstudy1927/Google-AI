@@ -70,7 +70,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
 import com.example.R
+import com.example.util.WebsiteLinks
 import com.example.ui.theme.Slate800
 import com.example.ui.theme.Slate900
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -175,19 +178,20 @@ fun AuthGateScreen(
               letterSpacing = 0.5.sp
             )
             Text(
-              text = "Odisha State Competitive Examinations Portal",
+              text = "Your Complete Exam Preparation Partner",
               color = Amber400,
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
               textAlign = TextAlign.Center
             )
             Text(
-              text = "OPSC • OSSC • OSSSC • OUSSSC • TEACHING EXAM",
+              text = "Boost your speed, cut negative marking, learn in live classes, and track every mock test with instant scores, PDF scorecards & AI guidance.",
               color = Purple200,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Medium,
+              fontSize = 11.sp,
+              lineHeight = 16.sp,
+              fontWeight = FontWeight.Normal,
               textAlign = TextAlign.Center,
-              modifier = Modifier.padding(top = 4.dp)
+              modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp)
             )
           }
         }
@@ -669,6 +673,29 @@ fun AuthGateScreen(
                 fontSize = 14.sp
               )
             }
+          }
+
+          // Direct Website Link for both mobile and desktop browser users
+          val websiteUrl = stringResource(R.string.official_website_url)
+          TextButton(
+            onClick = {
+              WebsiteLinks.openInBrowser(
+                context = context,
+                url = websiteUrl,
+                onShowToast = { msg -> errorMessage = msg }
+              )
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("auth_open_website_btn")
+          ) {
+            Text(
+              text = stringResource(R.string.open_website_auth_label),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = Purple700
+            )
           }
         }
       }

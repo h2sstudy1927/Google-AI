@@ -43,12 +43,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
+import com.example.util.WebsiteLinks
 import com.example.ui.theme.Emerald400
 import com.example.ui.theme.Emerald700
 import com.example.ui.theme.Emerald900
@@ -176,6 +180,97 @@ fun CommunityBatchDialog(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        // Official Website Direct Link Card
+        val websiteUrl = stringResource(R.string.official_website_url)
+        Card(
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("community_website_card"),
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF)),
+          border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF93C5FD))
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(14.dp)
+          ) {
+            Text(
+              text = stringResource(R.string.website_card_title).uppercase(),
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Black,
+              color = Color(0xFF0B74B8),
+              letterSpacing = 0.5.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White)
+                .border(1.dp, Color(0xFF93C5FD), RoundedCornerShape(10.dp))
+                .clickable { WebsiteLinks.openInBrowser(context, websiteUrl, onShowToast) }
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+              Text(
+                text = websiteUrl,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF0C4A6E),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Button(
+                onClick = { WebsiteLinks.openInBrowser(context, websiteUrl, onShowToast) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0B74B8)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1.2f)
+                  .height(48.dp)
+                  .testTag("community_open_website_btn")
+              ) {
+                Text("↗ Open", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+              }
+              OutlinedButton(
+                onClick = {
+                  WebsiteLinks.copyToClipboard(
+                    context = context,
+                    label = context.getString(R.string.website_link_label),
+                    text = websiteUrl,
+                    onShowToast = onShowToast
+                  )
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("community_copy_website_btn")
+              ) {
+                Text("Copy", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0C4A6E))
+              }
+              OutlinedButton(
+                onClick = { WebsiteLinks.shareUrl(context, websiteUrl, onShowToast) },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("community_share_website_btn")
+              ) {
+                Text("Share", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0C4A6E))
+              }
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // WhatsApp Community Card
         Card(

@@ -1,6 +1,6 @@
 {
   "name": "H2S STUDY",
-  "description": "Odisha state competitive exams platform for OPSC, OSSC, OSSSC, OUSSSC, and Teaching exams with mock tests, AI mentor, and live whiteboard.",
+  "description": "Helps students prepare smarter and boost scores for OPSC, OSSC, OSSSC, OUSSSC, Banking, and Teaching exams with timed mock tests, instant score analysis, PDF report cards, live doubt-clearing classes, and personalized AI guidance.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

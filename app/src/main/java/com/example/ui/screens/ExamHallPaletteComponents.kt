@@ -53,9 +53,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ai.PdfMockGeneratorService
 import com.example.data.model.CbtQuestionProgress
 import com.example.data.model.CbtQuestionStatus
 import com.example.data.model.ExamTest
+import com.example.ui.components.MathParser
 
 // Authentic Oliveboard / TCS iON Light CBT Palette
 internal val CbtHeaderBlue = Color(0xFF0B74B8)
@@ -574,7 +576,7 @@ internal fun QuestionPaperDialog(
               )
             }
             Text(
-              text = q.question,
+              text = MathParser.toUnicodeReadable(q.question),
               color = CbtTextPrimary,
               fontSize = 12.sp,
               lineHeight = 17.sp
@@ -640,7 +642,14 @@ internal fun CandidateProfileDialog(
         ProfileRow("Category", test.category)
         ProfileRow("Total Questions", "${test.questions.size}")
         ProfileRow("Duration", "${test.durationMinutes} Minutes")
-        ProfileRow("Marking Scheme", "+1.00 Correct / -0.25 Wrong")
+        ProfileRow(
+          "Marking Scheme",
+          "+${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} Correct / -${PdfMockGeneratorService.formatNum(test.marksPerWrong)} Wrong"
+        )
+        ProfileRow(
+          "Timing Mode",
+          if (test.timingMode.equals("SECTIONAL", ignoreCase = true)) "Sectional" else "Total"
+        )
       }
     },
     confirmButton = {
@@ -771,7 +780,11 @@ internal fun LightInstructionsDialog(
           fontSize = 12.5.sp,
           fontWeight = FontWeight.Bold
         )
-        Text("• Each correct response awards +1.00 mark; each incorrect response deducts -0.25 mark.", color = CbtTextSecondary, fontSize = 12.sp)
+        Text(
+          "• Each correct response awards +${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} mark(s); each incorrect response deducts -${PdfMockGeneratorService.formatNum(test.marksPerWrong)} mark(s).",
+          color = CbtTextSecondary,
+          fontSize = 12.sp
+        )
         Text("• Unanswered questions carry zero penalty (0.00).", color = CbtTextSecondary, fontSize = 12.sp)
         Text("• Click Save & Next to save your selected response and move to the next question.", color = CbtTextSecondary, fontSize = 12.sp)
         Text("• Click Mark for Review & Next to flag a question for revisiting before final submission.", color = CbtTextSecondary, fontSize = 12.sp)

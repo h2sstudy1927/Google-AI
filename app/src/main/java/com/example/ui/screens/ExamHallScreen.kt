@@ -55,10 +55,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ai.PdfMockGeneratorService
 import com.example.data.model.CbtQuestionProgress
 import com.example.data.model.CbtQuestionStatus
 import com.example.data.model.ExamTest
 import com.example.ui.components.InteractiveWhiteboard
+import com.example.ui.components.MathText
 import java.util.Locale
 
 @Composable
@@ -94,6 +96,8 @@ fun ExamHallScreen(
   onExitExam: () -> Unit,
   candidateName: String = "Aspirant",
   candidateDistrict: String = "Odisha",
+  sectionSecondsRemaining: Map<String, Int> = emptyMap(),
+  expiredSections: Set<String> = emptySet(),
   modifier: Modifier = Modifier
 ) {
   val currentQuestion = test.questions.getOrNull(questionIndex) ?: return
@@ -101,9 +105,12 @@ fun ExamHallScreen(
   val sections = remember(test) { test.questions.map { it.topic }.distinct() }
   val displaySectionName = currentQuestion.topic.ifBlank { activeSection.ifBlank { "General" } }
 
-  val totalMins = secondsRemaining / 60
-  val secs = secondsRemaining % 60
+  val isSectional = test.timingMode.equals("SECTIONAL", ignoreCase = true) && sectionSecondsRemaining.isNotEmpty()
+  val displayedSeconds = if (isSectional) (sectionSecondsRemaining[displaySectionName] ?: secondsRemaining) else secondsRemaining
+  val totalMins = displayedSeconds / 60
+  val secs = displayedSeconds % 60
   val timeLeftFormatted = String.format(Locale.ROOT, "%02d:%02d", totalMins, secs)
+  val markingLabel = "+${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} / -${PdfMockGeneratorService.formatNum(test.marksPerWrong)}"
 
   val qMins = questionTimeSeconds / 60
   val qSecs = questionTimeSeconds % 60
@@ -128,7 +135,7 @@ fun ExamHallScreen(
         if (test.description.isNotBlank()) {
           append("Exam Focus: ${test.description}\n\n")
         }
-        append("Marking Scheme: +1.00 mark for every correct answer and -0.25 negative marking for every incorrect response. Unattempted questions carry 0 marks.")
+        append("Marking Scheme: +${PdfMockGeneratorService.formatNum(test.marksPerCorrect)} mark(s) for every correct answer and -${PdfMockGeneratorService.formatNum(test.marksPerWrong)} negative marking for every incorrect response. Unattempted questions carry 0 marks.")
       }
       sectionInfo to raw
     }
@@ -260,6 +267,7 @@ fun ExamHallScreen(
           SectionsFieldsetBox(
             sections = sections,
             activeSection = displaySectionName,
+            expiredSections = expiredSections,
             onSelectSection = onSelectSection,
             modifier = Modifier.weight(1f)
           )
@@ -267,7 +275,8 @@ fun ExamHallScreen(
           CandidateTimerBlock(
             candidateName = candidateName,
             timeLeftFormatted = timeLeftFormatted,
-            isLowTime = secondsRemaining < 300,
+            isSectional = isSectional,
+            isLowTime = displayedSeconds < 300,
             isPaused = isPaused,
             showPhotoCaption = true,
             onTogglePause = onTogglePause,
@@ -285,7 +294,8 @@ fun ExamHallScreen(
           CandidateTimerBlock(
             candidateName = candidateName,
             timeLeftFormatted = timeLeftFormatted,
-            isLowTime = secondsRemaining < 300,
+            isSectional = isSectional,
+            isLowTime = displayedSeconds < 300,
             isPaused = isPaused,
             showPhotoCaption = false,
             onTogglePause = onTogglePause,
@@ -294,6 +304,7 @@ fun ExamHallScreen(
           SectionsFieldsetBox(
             sections = sections,
             activeSection = displaySectionName,
+            expiredSections = expiredSections,
             onSelectSection = onSelectSection,
             modifier = Modifier.fillMaxWidth()
           )
@@ -344,7 +355,7 @@ fun ExamHallScreen(
                 fontFamily = FontFamily.Monospace
               )
               Text(
-                text = "+1 / -0.25",
+                text = markingLabel,
                 color = CbtAnsweredGreenDark,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold
@@ -424,7 +435,7 @@ fun ExamHallScreen(
                       withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = CbtTextPrimary)) {
                         append("Directions : ")
                       }
-                      append("Choose the correct option for ${currentQuestion.topic} (+1.00 / -0.25).")
+                      append("Choose the correct option for ${currentQuestion.topic} ($markingLabel).")
                     },
                     color = CbtTextSecondary,
                     fontSize = 12.sp,
@@ -699,6 +710,7 @@ fun ExamHallScreen(
 private fun SectionsFieldsetBox(
   sections: List<String>,
   activeSection: String,
+  expiredSections: Set<String> = emptySet(),
   onSelectSection: (String) -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -715,10 +727,17 @@ private fun SectionsFieldsetBox(
     ) {
       sections.forEach { secName ->
         val isActive = secName == activeSection
+        val isLocked = secName in expiredSections
         Box(
           modifier = Modifier
             .clip(RoundedCornerShape(2.dp))
-            .background(if (isActive) CbtHeaderBlue else CbtSoftButtonFill)
+            .background(
+              when {
+                isActive -> CbtHeaderBlue
+                isLocked -> Color(0xFFE2E8F0)
+                else -> CbtSoftButtonFill
+              }
+            )
             .border(
               width = 1.dp,
               color = if (isActive) CbtHeaderBlueDark else CbtSoftButtonBorder,
@@ -728,8 +747,12 @@ private fun SectionsFieldsetBox(
             .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
           Text(
-            text = secName,
-            color = if (isActive) Color.White else CbtTextPrimary,
+            text = if (isLocked) "🔒 $secName" else secName,
+            color = when {
+              isActive -> Color.White
+              isLocked -> CbtTextMuted
+              else -> CbtTextPrimary
+            },
             fontSize = 11.5.sp,
             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
@@ -756,6 +779,7 @@ private fun SectionsFieldsetBox(
 private fun CandidateTimerBlock(
   candidateName: String,
   timeLeftFormatted: String,
+  isSectional: Boolean = false,
   isLowTime: Boolean,
   isPaused: Boolean,
   showPhotoCaption: Boolean,
@@ -779,7 +803,7 @@ private fun CandidateTimerBlock(
         modifier = Modifier.fillMaxWidth()
       ) {
         Text(
-          text = "Time Left: $timeLeftFormatted",
+          text = if (isSectional) "Sec Left: $timeLeftFormatted" else "Time Left: $timeLeftFormatted",
           color = if (isLowTime) CbtNotAnsweredRed else CbtTextPrimary,
           fontSize = 12.5.sp,
           fontWeight = FontWeight.Bold,
@@ -879,12 +903,14 @@ private fun QuestionAndRadioOptionsContent(
     modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-    Text(
+    MathText(
       text = questionText,
       color = CbtTextPrimary,
       fontSize = 14.5.sp,
       fontWeight = FontWeight.Normal,
       lineHeight = 22.sp,
+      equationBackground = Color(0xFFF0F7FC),
+      equationBorder = CbtSoftButtonBorder,
       modifier = Modifier
         .fillMaxWidth()
         .testTag("exam_question_statement")
@@ -945,12 +971,14 @@ private fun QuestionAndRadioOptionsContent(
 
         Spacer(modifier = Modifier.width(6.dp))
 
-        Text(
+        MathText(
           text = optionText,
           color = CbtTextPrimary,
           fontSize = 14.sp,
           fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
           lineHeight = 20.sp,
+          equationBackground = Color(0xFFF0F7FC),
+          equationBorder = CbtSoftButtonBorder,
           modifier = Modifier.weight(1f)
         )
       }

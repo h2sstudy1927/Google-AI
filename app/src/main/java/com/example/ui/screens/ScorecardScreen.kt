@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ai.PdfMockGeneratorService
 import com.example.data.model.ExamAttemptResult
 import com.example.ui.theme.Amber700
 import com.example.ui.theme.Emerald700
@@ -127,7 +128,7 @@ fun ScorecardScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-          text = "Evaluated under strict Odisha Recruitment marking:\n+1.00 for correct, -0.25 penalty for incorrect.",
+          text = "Evaluated under exam marking scheme:\n+${PdfMockGeneratorService.formatNum(attempt.marksPerCorrect)} for correct, -${PdfMockGeneratorService.formatNum(attempt.marksPerWrong)} penalty for incorrect.",
           fontSize = 11.sp,
           color = Slate500,
           textAlign = TextAlign.Center,
@@ -143,7 +144,7 @@ fun ScorecardScreen(
         ) {
           ScoreMetricCard(
             value = "${attempt.correctCount}",
-            label = "CORRECT (+1.00)",
+            label = "CORRECT (+${PdfMockGeneratorService.formatNum(attempt.marksPerCorrect)})",
             valueColor = Slate900,
             bgColor = Color(0xFFF8FAFC),
             modifier = Modifier.weight(1f)
@@ -151,7 +152,7 @@ fun ScorecardScreen(
 
           ScoreMetricCard(
             value = "${attempt.wrongCount}",
-            label = "INCORRECT",
+            label = "INCORRECT (-${PdfMockGeneratorService.formatNum(attempt.marksPerWrong)})",
             valueColor = Rose600,
             bgColor = Color(0xFFFFF1F2),
             modifier = Modifier.weight(1f)
