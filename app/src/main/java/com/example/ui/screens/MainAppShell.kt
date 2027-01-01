@@ -64,6 +64,7 @@ import com.example.ui.theme.Slate400
 import com.example.ui.theme.Slate50
 import com.example.ui.theme.Slate800
 import com.example.ui.theme.Slate900
+import com.example.ui.viewmodel.CoursePaymentViewModel
 import com.example.ui.viewmodel.H2sViewModel
 import com.example.ui.viewmodel.Screen
 import kotlinx.coroutines.delay
@@ -137,6 +138,9 @@ fun MainAppShell(
   val showSubmitConfirmModal by viewModel.showSubmitConfirmModal.collectAsStateWithLifecycle()
   val showReportDialog by viewModel.showReportDialog.collectAsStateWithLifecycle()
 
+  val coursePaymentViewModel: CoursePaymentViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+  val pendingOrdersCount by coursePaymentViewModel.pendingOrderCount.collectAsStateWithLifecycle()
+
   LaunchedEffect(toastMessage) {
     if (toastMessage != null) {
       delay(3000)
@@ -153,6 +157,8 @@ fun MainAppShell(
       is Screen.FolderDetail -> viewModel.navigateTo(Screen.Home)
       is Screen.CreateMock -> viewModel.navigateTo(Screen.Home)
       is Screen.PdfAiCreator -> viewModel.navigateTo(Screen.Home)
+      is Screen.CourseStore -> viewModel.navigateTo(Screen.Home)
+      is Screen.CourseManager -> viewModel.navigateTo(Screen.Home)
       else -> viewModel.navigateTo(Screen.Home)
     }
   }
@@ -528,7 +534,10 @@ fun MainAppShell(
             onReviewAttempt = { viewModel.navigateTo(Screen.Scorecard) },
             onShowToast = { msg -> viewModel.showToast(msg) },
             onOpenCommunity = { viewModel.setCommunityDialogVisible(true) },
-            onOpenPdfAiCreator = { viewModel.navigateTo(Screen.PdfAiCreator) }
+            onOpenPdfAiCreator = { viewModel.navigateTo(Screen.PdfAiCreator) },
+            pendingOrdersCount = pendingOrdersCount,
+            onOpenCourseStore = { cat -> viewModel.navigateTo(Screen.CourseStore(cat)) },
+            onOpenCourseManager = { viewModel.navigateTo(Screen.CourseManager) }
           )
         }
 
@@ -539,7 +548,8 @@ fun MainAppShell(
             isTeacher = isTeacherOrAdmin,
             onBack = { viewModel.navigateTo(Screen.Home) },
             onAttemptTest = { test -> viewModel.openExamInstructions(test) },
-            onOpenCreateMock = { viewModel.navigateTo(Screen.CreateMock) }
+            onOpenCreateMock = { viewModel.navigateTo(Screen.CreateMock) },
+            onOpenCourseStore = { cat -> viewModel.navigateTo(Screen.CourseStore(cat)) }
           )
         }
 
@@ -691,6 +701,35 @@ fun MainAppShell(
               onBack = { viewModel.navigateTo(Screen.Home) },
               onTestPublishedAndOpenFolder = { cat -> viewModel.openFolder(cat) },
               onStartExamNow = { test -> viewModel.openExamInstructions(test) },
+              onShowToast = { msg -> viewModel.showToast(msg) }
+            )
+          } else {
+            LaunchedEffect(Unit) {
+              viewModel.navigateTo(Screen.Home)
+            }
+          }
+        }
+
+        is Screen.CourseStore -> {
+          val user = currentUser
+          if (user != null) {
+            CourseStoreScreen(
+              currentUser = user,
+              categories = examCategories,
+              initialCategoryFilter = screen.initialCategory,
+              courseViewModel = coursePaymentViewModel,
+              onBack = { viewModel.navigateTo(Screen.Home) },
+              onShowToast = { msg -> viewModel.showToast(msg) }
+            )
+          }
+        }
+
+        Screen.CourseManager -> {
+          if (isDeveloperWindow) {
+            CourseManagerScreen(
+              categories = examCategories,
+              courseViewModel = coursePaymentViewModel,
+              onBack = { viewModel.navigateTo(Screen.Home) },
               onShowToast = { msg -> viewModel.showToast(msg) }
             )
           } else {

@@ -55,6 +55,8 @@ sealed interface Screen {
   data object AiMentor : Screen
   data object CreateMock : Screen
   data object PdfAiCreator : Screen
+  data class CourseStore(val initialCategory: String = "ALL") : Screen
+  data object CourseManager : Screen
 }
 
 data class DraftQuestion(
@@ -346,8 +348,8 @@ class H2sViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun navigateTo(screen: Screen) {
-    if ((screen is Screen.CreateMock || screen is Screen.PdfAiCreator) && !hasFacultyAccess()) {
-      showToast("Student Portal: Only Developer / Faculty can add mock tests.")
+    if ((screen is Screen.CreateMock || screen is Screen.PdfAiCreator || screen is Screen.CourseManager) && !hasFacultyAccess()) {
+      showToast("Student Portal: Only Developer / Faculty can access this studio tool.")
       return
     }
     _currentScreen.value = screen

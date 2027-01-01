@@ -12,9 +12,12 @@ import androidx.room.RoomDatabase
     ExamCategoryEntity::class,
     MockTestEntity::class,
     UserResultEntity::class,
-    UserEntity::class
+    UserEntity::class,
+    CourseEntity::class,
+    CourseOrderEntity::class,
+    PaymentSettingsEntity::class
   ],
-  version = 4,
+  version = 5,
   exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,6 +41,21 @@ abstract class AppDatabase : RoomDatabase() {
    * Provides access to user authentication and session operations.
    */
   abstract fun userDao(): UserDao
+
+  /**
+   * Provides access to Developer-managed exam courses and pricing.
+   */
+  abstract fun courseDao(): CourseDao
+
+  /**
+   * Provides access to student course purchase orders and payment verification.
+   */
+  abstract fun courseOrderDao(): CourseOrderDao
+
+  /**
+   * Provides access to Developer UPI payment configuration.
+   */
+  abstract fun paymentSettingsDao(): PaymentSettingsDao
 
   // Backwards compatibility helper methods
   fun testDao(): MockTestDao = mockTestDao()

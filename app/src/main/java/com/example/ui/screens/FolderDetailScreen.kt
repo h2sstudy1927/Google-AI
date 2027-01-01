@@ -55,6 +55,7 @@ fun FolderDetailScreen(
   onBack: () -> Unit,
   onAttemptTest: (ExamTest) -> Unit,
   onOpenCreateMock: () -> Unit,
+  onOpenCourseStore: (String) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val filteredTests = tests.filter {
@@ -139,6 +140,20 @@ fun FolderDetailScreen(
             fontSize = 12.sp,
             color = Slate600
           )
+          OutlinedButton(
+            onClick = { onOpenCourseStore(category) },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("folder_view_course_btn")
+          ) {
+            Text(
+              text = if (category == "ALL") "💳 View Course Fees & Discounts" else "💳 View $category Course Price & Offers",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = Emerald700
+            )
+          }
         }
       }
     }

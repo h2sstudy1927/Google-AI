@@ -5,8 +5,11 @@ import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.AppDatabase
+import com.example.data.local.CourseEntity
+import com.example.data.local.CourseOrderEntity
 import com.example.data.local.ExamCategoryEntity
 import com.example.data.local.MockTestEntity
+import com.example.data.local.PaymentSettingsEntity
 import com.example.data.local.PreloadedData
 import com.example.data.local.UserEntity
 import com.example.data.local.UserResultEntity
@@ -33,12 +36,15 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
     context.applicationContext,
     AppDatabase::class.java,
     "h2s_study_db"
-  ).addMigrations(MIGRATION_3_4).fallbackToDestructiveMigration().build()
+  ).addMigrations(MIGRATION_3_4, MIGRATION_4_5).fallbackToDestructiveMigration().build()
 
   private val categoryDao = database.examCategoryDao()
   private val testDao = database.mockTestDao()
   private val resultDao = database.userResultDao()
   private val userDao = database.userDao()
+  private val courseDao = database.courseDao()
+  private val courseOrderDao = database.courseOrderDao()
+  private val paymentSettingsDao = database.paymentSettingsDao()
 
   // Live in-memory requests and chats (synchronized across views)
   private val _approvalRequests = MutableStateFlow(
@@ -157,6 +163,14 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
           isCurrentSession = false
         )
       )
+    }
+
+    // 4. Seed default editable course plans per exam category if none exist yet
+    if (courseDao.getCourseCount() == 0) {
+      courseDao.upsertCourses(defaultStarterCourses())
+    }
+    if (paymentSettingsDao.getSettingsOnce() == null) {
+      paymentSettingsDao.upsertSettings(PaymentSettingsEntity())
     }
   }
 
@@ -454,6 +468,176 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
     _liveChatMessages.value = _liveChatMessages.value + message
   }
 
+  // ==================== 6. COURSES, PRICING & PAYMENT ORDERS API ====================
+
+  fun observeAllCourses(): Flow<List<CourseEntity>> = courseDao.getAllCourses()
+
+  fun observePublishedCourses(): Flow<List<CourseEntity>> = courseDao.getPublishedCourses()
+
+  suspend fun getCourseById(courseId: String): CourseEntity? = courseDao.getCourseById(courseId)
+
+  suspend fun upsertCourse(course: CourseEntity) {
+    courseDao.upsertCourse(course.copy(updatedAt = System.currentTimeMillis()))
+  }
+
+  suspend fun deleteCourse(courseId: String) {
+    courseDao.deleteCourseById(courseId)
+  }
+
+  fun observeAllOrders(): Flow<List<CourseOrderEntity>> = courseOrderDao.getAllOrders()
+
+  fun observeOrdersForStudent(mobile: String): Flow<List<CourseOrderEntity>> =
+    courseOrderDao.getOrdersForStudent(mobile)
+
+  fun observePendingOrderCount(): Flow<Int> = courseOrderDao.observePendingOrderCount()
+
+  suspend fun getOrderById(orderId: String): CourseOrderEntity? = courseOrderDao.getOrderById(orderId)
+
+  /**
+   * Always creates orders in PENDING state using authoritative server/DB course pricing.
+   * Students can never set their own finalAmount or status.
+   */
+  suspend fun createPendingOrder(
+    course: CourseEntity,
+    studentName: String,
+    studentMobile: String,
+    studentDistrict: String,
+    enteredCoupon: String,
+    utrReference: String
+  ): CourseOrderEntity {
+    val pricing = course.calculateFinalPricing(enteredCoupon)
+    val order = CourseOrderEntity(
+      orderId = "H2S-${System.currentTimeMillis()}-${(100..999).random()}",
+      courseId = course.id,
+      courseTitle = course.title,
+      categoryId = course.categoryId,
+      studentName = studentName.trim(),
+      studentMobile = studentMobile.trim(),
+      studentDistrict = studentDistrict.trim(),
+      originalPrice = pricing.originalPrice,
+      discountAmount = pricing.totalSavings,
+      couponCode = pricing.couponApplied,
+      finalAmount = pricing.finalPrice,
+      paymentMethod = "UPI",
+      utrReference = utrReference.trim().uppercase(),
+      status = CourseOrderEntity.ORDER_STATUS_PENDING,
+      validityDays = course.validityDays,
+      createdAt = System.currentTimeMillis()
+    )
+    courseOrderDao.upsertOrder(order)
+    return order
+  }
+
+  suspend fun submitOrderUtr(orderId: String, utr: String) {
+    courseOrderDao.updatePendingUtr(orderId, utr.trim().uppercase())
+  }
+
+  suspend fun reviewOrder(orderId: String, approve: Boolean, note: String) {
+    val existing = courseOrderDao.getOrderById(orderId) ?: return
+    val now = System.currentTimeMillis()
+    val expiresAt = if (approve) now + (existing.validityDays.coerceAtLeast(1) * 86_400_000L) else null
+    courseOrderDao.updateOrderStatus(
+      orderId = orderId,
+      status = if (approve) CourseOrderEntity.ORDER_STATUS_APPROVED else CourseOrderEntity.ORDER_STATUS_REJECTED,
+      note = note.trim(),
+      reviewedAt = now,
+      expiresAt = expiresAt
+    )
+  }
+
+  fun observePaymentSettings(): Flow<PaymentSettingsEntity?> = paymentSettingsDao.observeSettings()
+
+  suspend fun savePaymentSettings(settings: PaymentSettingsEntity) {
+    paymentSettingsDao.upsertSettings(settings.copy(id = 1, updatedAt = System.currentTimeMillis()))
+  }
+
+  private fun defaultStarterCourses(): List<CourseEntity> = listOf(
+    CourseEntity(
+      id = "course_opsc_oas",
+      categoryId = "OPSC",
+      title = "OPSC OCS / OAS & ASO Complete Batch",
+      subtitle = "Prelims + Mains Test Series & Live Classes",
+      description = "Structured preparation covering Odisha History, Polity, Economy, GS Papers & CSAT with detailed explanations.",
+      features = "Full-length mock tests with real exam timer\nLive doubt-clearing classes & whiteboard notes\nDownloadable PDF scorecards & analysis\nAI performance coaching for weak topics",
+      originalPrice = 2999.0,
+      discountType = "PERCENT",
+      discountValue = 50.0,
+      couponCode = "H2SOPSC",
+      couponDiscountPercent = 10.0,
+      validityDays = 365
+    ),
+    CourseEntity(
+      id = "course_ossc_cgl",
+      categoryId = "OSSC",
+      title = "OSSC CGL & Technical Prelims Pack",
+      subtitle = "Quantitative, Reasoning, Computer & Odisha GK",
+      description = "Complete mock series and live classes designed for OSSC Combined Graduate Level and Sub-Inspector aspirants.",
+      features = "Topic-wise & full mock tests\nSectional speed & accuracy drills\nLive class recordings & PDF handouts\nNegative marking elimination strategy",
+      originalPrice = 1499.0,
+      discountType = "PERCENT",
+      discountValue = 40.0,
+      couponCode = "",
+      couponDiscountPercent = 0.0,
+      validityDays = 180
+    ),
+    CourseEntity(
+      id = "course_osssc_ri",
+      categoryId = "OSSSC",
+      title = "OSSSC RI, ARI, Amin & PEO Selection Pack",
+      subtitle = "Odia Grammar, Arithmetic & Odisha GK",
+      description = "Focused exam batch with Odia Byakarana mastery, arithmetic shortcuts, and full-length mock exams.",
+      features = "Odia Grammar & English practice sets\nOdisha GK & Current Affairs updates\nFull mock exams with PDF scorecards\nDirect faculty doubt resolution",
+      originalPrice = 999.0,
+      discountType = "PERCENT",
+      discountValue = 50.0,
+      couponCode = "",
+      couponDiscountPercent = 0.0,
+      validityDays = 180
+    ),
+    CourseEntity(
+      id = "course_ousssc_ja",
+      categoryId = "OUSSSC",
+      title = "OUSSSC & University Cadre Prep Course",
+      subtitle = "Junior Assistant & State Sub-Ordinate Series",
+      description = "Targeted practice sets, computer fundamentals, and live strategy sessions for OUSSSC exams.",
+      features = "Full-length mock tests\nComputer & Reasoning drills\nDetailed step-by-step solutions\nProgress tracking across attempts",
+      originalPrice = 899.0,
+      discountType = "FLAT",
+      discountValue = 300.0,
+      couponCode = "",
+      couponDiscountPercent = 0.0,
+      validityDays = 180
+    ),
+    CourseEntity(
+      id = "course_teaching_otet",
+      categoryId = "TEACHING",
+      title = "Teaching Exams Batch (OTET, OSSTET, RHT, JT)",
+      subtitle = "Child Pedagogy, Subject Mastery & Mocks",
+      description = "Complete preparation for Odisha elementary and secondary teacher recruitment with pedagogy and subject tests.",
+      features = "CDP & Pedagogy deep-dive notes\nOTET / OSSTET / RHT mock series\nLive revision & Q&A classes\nDetailed scorecard PDF export",
+      originalPrice = 1299.0,
+      discountType = "PERCENT",
+      discountValue = 45.0,
+      couponCode = "",
+      couponDiscountPercent = 0.0,
+      validityDays = 240
+    ),
+    CourseEntity(
+      id = "course_banking_rrb",
+      categoryId = "BANKING",
+      title = "IBPS RRB Clerk Mains & Banking Pack",
+      subtitle = "Current Affairs, Quant, Reasoning & English",
+      description = "High-scoring banking preparation including the full 100-MCQ Current Affairs mock series and sectional speed drills.",
+      features = "100-MCQ Current Affairs mocks (Jul–Nov)\nSectional & full-length banking tests\nMath equations & shortcut explanations\nPDF scorecards & accuracy reports",
+      originalPrice = 1199.0,
+      discountType = "PERCENT",
+      discountValue = 50.0,
+      couponCode = "BANK10",
+      couponDiscountPercent = 10.0,
+      validityDays = 180
+    )
+  )
+
   companion object {
     val MIGRATION_3_4 = object : Migration(3, 4) {
       override fun migrate(db: SupportSQLiteDatabase) {
@@ -463,6 +647,74 @@ class H2sRepository private constructor(context: Context) : ExamDataRepository {
         db.execSQL("ALTER TABLE mock_tests ADD COLUMN sectionTimingsJson TEXT NOT NULL DEFAULT '{}'")
         db.execSQL("ALTER TABLE user_results ADD COLUMN marksPerCorrect REAL NOT NULL DEFAULT 1.0")
         db.execSQL("ALTER TABLE user_results ADD COLUMN marksPerWrong REAL NOT NULL DEFAULT 0.25")
+      }
+    }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS courses (
+            id TEXT NOT NULL PRIMARY KEY,
+            categoryId TEXT NOT NULL,
+            title TEXT NOT NULL,
+            subtitle TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            features TEXT NOT NULL DEFAULT '',
+            originalPrice REAL NOT NULL DEFAULT 0.0,
+            discountType TEXT NOT NULL DEFAULT 'PERCENT',
+            discountValue REAL NOT NULL DEFAULT 0.0,
+            couponCode TEXT NOT NULL DEFAULT '',
+            couponDiscountPercent REAL NOT NULL DEFAULT 0.0,
+            validityDays INTEGER NOT NULL DEFAULT 180,
+            isPublished INTEGER NOT NULL DEFAULT 1,
+            updatedAt INTEGER NOT NULL DEFAULT 0
+          )
+          """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_courses_categoryId ON courses(categoryId)")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS course_orders (
+            orderId TEXT NOT NULL PRIMARY KEY,
+            courseId TEXT NOT NULL,
+            courseTitle TEXT NOT NULL,
+            categoryId TEXT NOT NULL,
+            studentName TEXT NOT NULL,
+            studentMobile TEXT NOT NULL,
+            studentDistrict TEXT NOT NULL DEFAULT '',
+            originalPrice REAL NOT NULL,
+            discountAmount REAL NOT NULL,
+            couponCode TEXT NOT NULL DEFAULT '',
+            finalAmount REAL NOT NULL,
+            paymentMethod TEXT NOT NULL DEFAULT 'UPI',
+            utrReference TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            developerNote TEXT NOT NULL DEFAULT '',
+            validityDays INTEGER NOT NULL DEFAULT 180,
+            createdAt INTEGER NOT NULL DEFAULT 0,
+            reviewedAt INTEGER,
+            expiresAt INTEGER
+          )
+          """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_course_orders_courseId ON course_orders(courseId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_course_orders_studentMobile ON course_orders(studentMobile)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_course_orders_status ON course_orders(status)")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS payment_settings (
+            id INTEGER NOT NULL PRIMARY KEY,
+            upiId TEXT NOT NULL DEFAULT '',
+            payeeName TEXT NOT NULL DEFAULT 'H2S STUDY',
+            supportContact TEXT NOT NULL DEFAULT '',
+            paymentInstructions TEXT NOT NULL DEFAULT '',
+            updatedAt INTEGER NOT NULL DEFAULT 0
+          )
+          """.trimIndent()
+        )
       }
     }
 

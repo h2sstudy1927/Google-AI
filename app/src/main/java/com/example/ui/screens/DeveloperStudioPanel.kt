@@ -54,6 +54,8 @@ fun DeveloperStudioPanel(
   onTakeLiveClass: () -> Unit,
   onOpenApprovals: () -> Unit,
   onOpenSecurityCenter: () -> Unit,
+  pendingOrdersCount: Int = 0,
+  onOpenCourseManager: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   Card(
@@ -244,6 +246,67 @@ fun DeveloperStudioPanel(
                 fontSize = 10.sp,
                 lineHeight = 13.sp
               )
+            }
+          }
+        }
+
+        // Courses, Fees, Discounts & UPI Payment Approvals Banner
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+              Brush.horizontalGradient(
+                colors = listOf(Color(0xFF064E3B), Color(0xFF047857))
+              )
+            )
+            .border(1.dp, Emerald400.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+            .clickable { onOpenCourseManager() }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("developer_course_manager_btn")
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text("💳", fontSize = 20.sp)
+              Column {
+                Text(
+                  text = "Courses, Fees & Payments",
+                  color = Color.White,
+                  fontSize = 13.5.sp,
+                  fontWeight = FontWeight.Black
+                )
+                Text(
+                  text = "Set exam prices, discounts, coupons, UPI ID & approve orders",
+                  color = Color(0xFFD1FAE5),
+                  fontSize = 10.sp
+                )
+              }
+            }
+            if (pendingOrdersCount > 0) {
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(100.dp))
+                  .background(Amber400)
+                  .padding(horizontal = 8.dp, vertical = 4.dp)
+              ) {
+                Text(
+                  text = "$pendingOrdersCount NEW",
+                  color = Slate950,
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.Black
+                )
+              }
+            } else {
+              Text("Manage →", color = Amber400, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
           }
         }

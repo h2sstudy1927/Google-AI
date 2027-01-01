@@ -126,7 +126,10 @@ fun ExamDashboardScreen(
   onOpenSecurityCenter: () -> Unit = {},
   onReviewAttempt: (() -> Unit)? = null,
   onOpenCommunity: (() -> Unit)? = null,
-  onOpenPdfAiCreator: () -> Unit = {}
+  onOpenPdfAiCreator: () -> Unit = {},
+  pendingOrdersCount: Int = 0,
+  onOpenCourseStore: (String) -> Unit = {},
+  onOpenCourseManager: () -> Unit = {}
 ) {
   val context = LocalContext.current
 
@@ -185,7 +188,9 @@ fun ExamDashboardScreen(
           onAddMockTest = { onOpenCreateMock("ALL") },
           onTakeLiveClass = onOpenLiveClass,
           onOpenApprovals = onOpenApprovals,
-          onOpenSecurityCenter = onOpenSecurityCenter
+          onOpenSecurityCenter = onOpenSecurityCenter,
+          pendingOrdersCount = pendingOrdersCount,
+          onOpenCourseManager = onOpenCourseManager
         )
       }
     }
@@ -403,6 +408,22 @@ fun ExamDashboardScreen(
           buttonText = "Upload PDF & Build Mock →",
           onClick = onOpenPdfAiCreator,
           testTag = "dashboard_tool_pdf_ai"
+        )
+      }
+    }
+
+    if (!isDeveloperWindow) {
+      item(key = "tool_course_store") {
+        StudyToolBannerCard(
+          title = "Exam Courses & Paid Batches",
+          subtitle = "View course fees, special discounts, promo coupons & enroll via direct UPI",
+          badge = "COURSES • OFFERS",
+          iconEmoji = "💳",
+          badgeColor = Emerald400,
+          gradient = listOf(Color(0xFF064E3B), Color(0xFF047857)),
+          buttonText = "Browse Courses & Fees →",
+          onClick = { onOpenCourseStore("ALL") },
+          testTag = "dashboard_tool_courses"
         )
       }
     }

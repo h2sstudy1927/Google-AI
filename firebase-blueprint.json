@@ -45,6 +45,48 @@
         "totalMocks": { "type": "number", "description": "Available mock count" }
       },
       "required": ["id", "name", "shortCode"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Exam course plan with fee, discount, coupon, and validity set by developer",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "features": { "type": "string" },
+        "originalPrice": { "type": "number" },
+        "discountType": { "type": "string", "enum": ["PERCENT", "FLAT"] },
+        "discountValue": { "type": "number" },
+        "couponCode": { "type": "string" },
+        "couponDiscountPercent": { "type": "number" },
+        "validityDays": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "title", "originalPrice", "discountValue", "validityDays"]
+    },
+    "CourseOrder": {
+      "title": "CourseOrder",
+      "description": "Student UPI course purchase order awaiting developer verification",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentMobile": { "type": "string" },
+        "originalPrice": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "finalAmount": { "type": "number" },
+        "couponCode": { "type": "string" },
+        "utrReference": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "developerNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "courseId", "categoryId", "originalPrice", "finalAmount", "status"]
     }
   },
   "firestore": {
@@ -59,6 +101,14 @@
     "/exam_categories/{categoryId}": {
       "schema": { "$ref": "#/entities/ExamCategory" },
       "description": "Public catalog of Odisha competitive exam categories"
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Developer-managed exam courses and pricing"
+    },
+    "/course_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CourseOrder" },
+      "description": "Student course purchase orders verified by developer"
     }
   }
 }

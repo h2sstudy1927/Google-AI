@@ -79,7 +79,50 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // 5. Default deny all other paths
+    function isValidCourse(data) {
+      return data.categoryId is string && data.categoryId.size() > 0 &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
+             data.originalPrice is number && data.originalPrice >= 0 &&
+             data.discountValue is number && data.discountValue >= 0 &&
+             data.validityDays is number && data.validityDays >= 1 &&
+             (!('discountType' in data) || data.discountType in ['PERCENT', 'FLAT']) &&
+             (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 32)) &&
+             (!('couponDiscountPercent' in data) || (data.couponDiscountPercent is number && data.couponDiscountPercent >= 0 && data.couponDiscountPercent <= 100)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidCourseOrderCreate(data) {
+      return data.userId == request.auth.uid &&
+             data.courseId is string && data.courseId.size() > 0 &&
+             data.categoryId is string &&
+             data.finalAmount is number && data.finalAmount >= 0 &&
+             data.originalPrice is number && data.originalPrice >= 0 &&
+             data.status == 'PENDING' &&
+             (!('utrReference' in data) || (data.utrReference is string && data.utrReference.size() <= 32)) &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time));
+    }
+
+    // 5. Courses & Pricing (students read, only admin can create/update/delete fees & discounts)
+    match /courses/{courseId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCourse(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 6. Payment Merchant Settings (admin-only write, authenticated read for UPI checkout)
+    match /payment_settings/{settingId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // 7. Student Course Orders (students can only create PENDING orders and read their own; only admin approves/rejects)
+    match /course_orders/{orderId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create: if isAuthenticated() && isValidCourseOrderCreate(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    // 8. Default deny all other paths
     match /{document=**} {
       allow read, write: if false;
     }
